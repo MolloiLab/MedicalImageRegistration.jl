@@ -243,7 +243,7 @@ end
         input_cpu = rand(StableRNG(302), Float32, 4, 4, 1, 1)
         grid_cpu = create_identity_grid_2d(4, 4, 1, Float32)
 
-        ε = 1f-4
+        ε = 1f-1 # the output is linear in the image, and a smaller step drowns in the rounding of Float32
 
         # Test d_input gradient at a specific location
         test_i, test_j = 2, 2
@@ -275,7 +275,7 @@ end
 
         analytical_grad = input_fdata[test_i, test_j, 1, 1]
 
-        @test isapprox(analytical_grad, fd_grad; rtol=1e-2)
+        @test isapprox(analytical_grad, fd_grad; rtol=1e-3)
     end
 
     @testset "Grid gradient correctness via finite differences" begin
@@ -351,7 +351,7 @@ end
         input_cpu = rand(StableRNG(401), Float32, 4, 4, 4, 1, 1)
         grid_cpu = create_identity_grid_3d(4, 4, 4, 1, Float32)
 
-        ε = 1f-4
+        ε = 1f-1 # the output is linear in the image, and a smaller step drowns in the rounding of Float32
         test_i, test_j, test_k = 2, 2, 2
 
         input_plus = copy(input_cpu)
@@ -377,7 +377,7 @@ end
 
         analytical_grad = input_fdata[test_i, test_j, test_k, 1, 1]
 
-        @test isapprox(analytical_grad, fd_grad; rtol=1e-2)
+        @test isapprox(analytical_grad, fd_grad; rtol=1e-3)
     end
 end
 
