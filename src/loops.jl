@@ -131,12 +131,12 @@ end
     shadow = EnzymeRules.needs_shadow(config) ? fill!(similar(out), zero(eltype(out))) : nothing
     return EnzymeRules.AugmentedReturn(EnzymeRules.needs_primal(config) ? out : nothing, shadow, nothing)
 end
-@noinline EnzymeRules.reverse(::_Reverse, ::Const{typeof(_allocated)}, ::Type{<:Annotation}, _, a::Annotation, ::Const, dims::Annotation) = (nothing, nothing, dims isa Active ? map(zero, dims.val) : nothing)
+@noinline EnzymeRules.reverse(::_Reverse, ::Const{typeof(_allocated)}, ::Type{<:Annotation}, tape, a::Annotation, ::Const, dims::Annotation) = (nothing, nothing, dims isa Active ? map(zero, dims.val) : nothing)
 
 @noinline function EnzymeRules.augmented_primal(config::_Reverse, ::Const{typeof(_reduced)}, ::Type{<:Annotation}, a::Annotation)
     return EnzymeRules.AugmentedReturn(EnzymeRules.needs_primal(config) ? _reduced(a.val) : nothing, nothing, nothing)
 end
-@noinline function EnzymeRules.reverse(config::_Reverse, ::Const{typeof(_reduced)}, back, _, a::Annotation)
+@noinline function EnzymeRules.reverse(config::_Reverse, ::Const{typeof(_reduced)}, back, tape, a::Annotation)
     back isa Active && a isa Duplicated && a.dval !== a.val && (a.dval .+= back.val)
     return (nothing,)
 end

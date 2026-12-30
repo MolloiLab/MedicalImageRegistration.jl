@@ -76,16 +76,58 @@ value, gradient = loss_and_gradient(smooth_absolute, moving, static)
 
 On a graphics card, write the loss with broadcasts and sums over the whole image, or with the losses above. A loop over single voxels stops with an error.
 
-## CT numbers kept as they are
+## CT numbers
 
-Interpolation averages neighboring voxels and so creates new CT numbers. With `final_interpolation = :nearest`, every CT number in the result is one from the original scan. The fit itself still uses linear interpolation.
+Registration never changes your two scans. CT numbers change only when a scan is moved onto other voxels, so measure before that step:
+
+1. Make the scan that you measure the `static` one.
+2. Carry labels or points onto it.
+3. Measure on `static.data`.
+
+To measure on both scans, register twice and swap `moving` and `static`.
+
+When a scan has to be moved, there are two choices:
+
+| | `:linear` | `:nearest` |
+| :--- | :--- | :--- |
+| Function | `transform_image`, default | `transform_image(...; interpolation = :nearest)` |
+| New CT numbers | Yes, averages of neighbors | No |
+| Noise | Lower than in the scan | As in the scan |
+| Peaks and small plaques | Lower | Kept, unless the voxel is skipped |
+| Good for | Viewing, subtraction | Methods that need original values |
+
+We moved 20 simulated scans by about 1 mm and 3 degrees and measured them before and after. Each had 12 calcified plaques, voxels of 0.4 x 0.4 x 3 mm, and noise of 12 HU.
+
+| Change after moving the scan | `:linear` | `:nearest` |
+| :--- | :---: | :---: |
+| Mean CT number of plain tissue | 0.0 HU | 0.0 HU |
+| Noise | -44% | 0% |
+| Highest CT number | -12% (at most -32%) | 0% |
+| Agatston score | -4% (from -12% to +7%) | 0% (from -1% to +2%) |
+
+The noise here was independent from voxel to voxel. Real CT noise is smoother, so it drops less.
+
+The mean CT number of a large, even region is safe either way. Noise, texture, peaks, small objects, and anything with a threshold are not.
+
+`AffineRegistration` and `SyNRegistration` have the same choice, and `:nearest` is not the default there:
 
 ```julia
 moved = register(affine, moving, static; final_interpolation = :nearest)
 issubset(Set(moved), Set(moving)) # true
 ```
 
-Use `:nearest` where CT numbers are measured, as in calcium scoring at 130 HU, and the default for viewing.
+`register_clinical` uses `:nearest` by default.
+
+CT numbers in the lung change with every breath, because air enters. No choice of interpolation changes that, so compare lung density between two scans with care. `volume_change` shows where the lung stretched.
+
+## CT scans in practice
+
+- **Direction.** Both arrays must run the same way along X, Y, and Z. Flip or permute one of them first if they do not. Tilted scans must be straightened first.
+- **Spacing and origin.** Give both in mm. With label maps, or when the scans do not overlap in mm, the origin is not needed.
+- **Integers.** `Int16` scans become `Float32`, which holds every CT number exactly.
+- **Outside the scan circle.** Values such as -3024 count as air in the fit. Metal counts as bright tissue, and missing values (`NaN`) as air.
+- **Thick slices.** Every static voxel takes the label that fills most of it, so a thin artery can vanish in a thick slice. Widen the labels first, or carry points.
+- **Check the result.** Look at the carried labels on the scan. `minimum(volume_change(motion))` must be above 0, or the motion folds.
 
 ## Scans with different voxel sizes
 

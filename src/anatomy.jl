@@ -128,7 +128,8 @@ function _level(img::AbstractArray{T,3}, lab, channel_of, ::Val{C}, from::_Grid{
             for e3 in 0:1, e2 in 0:1, e1 in 0:1
                 w = share * (e1 == 0 ? 1 - fx : fx) * (e2 == 0 ? 1 - fy : fy) * (e3 == 0 ? 1 - fz : fz)
                 q = i + e1 + n[1] * (j + e2 + n[2] * (k + e3)) + 1
-                h = clamp((@inbounds(img[q]) - lo) * scale, zero(T), one(T))
+                raw = @inbounds img[q]
+                h = isnan(raw) ? zero(T) : clamp((raw - lo) * scale, zero(T), one(T))     # a missing value counts as air
                 at = lab === nothing ? 0 : Int(@inbounds channel_of[Int(@inbounds lab[q]) + 1])
                 acc = _tally(acc, w, h, at)
             end
@@ -450,14 +451,41 @@ function _warp!(out, ::Type{T}, reg, f, a::AbstractArray{E,3}, spacing, origin, 
     return out
 end
 
-"""
-    transform_image(reg, moving, static; outside=-1000)
+# every static voxel takes the one moving voxel nearest to its middle
+function _warp_nearest!(out, ::Type{T}, reg, f, a::AbstractArray{E,3}, spacing, origin, to_spacing, to_origin, miss::E) where {T,E}
+    gu, n, nt = reg.grid, size(a), size(out)
+    A = ntuple(e -> T(reg.A[(e - 1) ÷ 4 + 1, (e - 1) % 4 + 1]), 12)
+    ts, to, s, o, ufirst, umm = T.(to_spacing), T.(to_origin), T.(spacing), T.(origin), T.(gu.first), T.(gu.mm)
+    nu = gu.n
+    _each(length(out), out) do idx
+        x = to .+ T.(_ijk(idx, nt[1], nt[2])) .* ts
+        z = x .+ _value(f, nu, _held((x .- ufirst) ./ umm, nu, T), Val(3))
+        y = (A[1] * z[1] + A[2] * z[2] + A[3] * z[3] + A[4], A[5] * z[1] + A[6] * z[2] + A[7] * z[3] + A[8], A[9] * z[1] + A[10] * z[2] + A[11] * z[3] + A[12])
+        q = (y .- o) ./ s
+        inside = all(map((p, k) -> p >= -T(0.5) && p <= k - T(0.5), q, n))
+        i, j, k = map((p, m) -> clamp(unsafe_trunc(Int, floor(p + T(0.5))), 0, m - 1), q, n)
+        @inbounds out[idx] = inside ? a[i + n[1] * (j + n[2] * k) + 1] : miss
+    end
+    return out
+end
 
-The moving scan (a `PhysicalImage`) on the voxels of the static one, trilinear, averaged over the extent of thick slices.
-Returns an (X, Y, Z) array.
 """
-transform_image(reg::AnatomyRegistration, moving::PhysicalImage{<:Any,5}, static::PhysicalImage{<:Any,5}; outside=-1000) =
-    _warp(reg, reshape(moving.data, spatial_size(moving)), moving.spacing, moving.origin, spatial_size(static), static.spacing, static.origin, outside, false)
+    transform_image(reg, moving, static; interpolation=:linear, outside=-1000)
+
+The moving scan (a `PhysicalImage`) on the voxels of the static one, as an (X, Y, Z) array.
+
+- `:linear` averages neighboring voxels, and averages over the extent of thick slices. It creates new CT numbers. Use it for viewing.
+- `:nearest` copies one moving voxel into each static voxel. Every CT number comes from the scan, but voxels can be repeated or lost.
+
+Both change a calcium score. To measure, carry the labels with [`transform_labels`](@ref) and measure on the static scan itself.
+"""
+function transform_image(reg::AnatomyRegistration, moving::PhysicalImage{<:Any,5}, static::PhysicalImage{<:Any,5}; interpolation::Symbol=:linear, outside=-1000)
+    interpolation in (:linear, :nearest) || throw(ArgumentError("interpolation must be :linear or :nearest"))
+    a, n = reshape(moving.data, spatial_size(moving)), spatial_size(static)
+    interpolation === :linear && return _warp(reg, a, moving.spacing, moving.origin, n, static.spacing, static.origin, outside, false)
+    f = copyto!(_new(a, Float32, size(reg.forward)), Float32.(reg.forward))
+    return _warp_nearest!(_new(a, n), Float32, reg, f, a, moving.spacing, moving.origin, static.spacing, static.origin, eltype(a)(outside))
+end
 
 """
     transform_labels(reg, labels, moving, static; outside=0)
@@ -505,7 +533,8 @@ Two ways to use it:
 - **by the images alone**: leave the label maps out.
 
 # Keyword arguments
-- `window=(-150, 60)`: HU range that counts. Its top lies near the brightness of blood and muscle without contrast.
+- `window=(-150, 60)`: HU range that counts. Its top lies near the brightness of blood and muscle without contrast. The scans themselves
+  are never changed.
 - `around=nothing`: points (3 x n, mm, in the moving scan), such as artery centre lines: what lies within `around_mm` of them
   weighs up to `around_weight` + 1 times more. It helped when the heart had moved by 15 mm and hurt below that, so it is off by default.
 - `levels_mm`, `iterations`, `smooth_mm`: voxel size, most iterations and smoothness of the motion at each level, coarse to fine:
@@ -545,6 +574,7 @@ function register_anatomy(
     table = nothing
     if masks
         size(moving_labels) == size(img_m) && size(static_labels) == size(img_s) || throw(ArgumentError("a label map must have the voxels of its scan"))
+        all(l -> minimum(l) >= 0 && maximum(l) <= 255, (moving_labels, static_labels)) || throw(ArgumentError("labels must lie between 0 and 255"))
         names = structures === nothing ? _shared_labels(moving_labels, static_labels) : collect(Int, structures)
         isempty(names) && throw(ArgumentError("the label maps share no structure"))
         host = zeros(UInt8, 256)
@@ -558,6 +588,10 @@ function register_anatomy(
         around, around_mm, around_weight, window, levels_mm, iterations, node_mm, smooth_mm, squarings, label_weight, image_weight,
         affine_levels_mm, affine_iterations, margin_mm, roughness, step_mm, floor_share, tolerance, every, loss, verbose)
 end
+
+# scans of different number types
+_single(p::PhysicalImage) = PhysicalImage(Float32.(p.data); spacing=p.spacing, origin=p.origin)
+register_anatomy(moving::PhysicalImage{<:Any,5}, static::PhysicalImage{<:Any,5}; kw...) = register_anatomy(_single(moving), _single(static); kw...)
 
 function _label_counts(l)
     counts = zeros(Int, 256)
@@ -612,6 +646,11 @@ function _register_anatomy(img_m, img_s, lab_m, lab_s, table, vc::Val{C}, full_m
         inside = findall(>(0.3), dropdims(sum(@view(a[2:C, :, :, :]); dims=1); dims=1))
         lo, hi = Tuple(minimum(inside)), Tuple(maximum(inside))
         box = (T.(max.(full_s.first, gs.first .+ (lo .- 1) .* gs.mm .- margin_mm)), T.(min.(_last(full_s), gs.first .+ (hi .- 1) .* gs.mm .+ margin_mm)))
+    end
+
+    if !masks && any(max.(full_s.first, full_m.first) .>= min.(_last(full_s), _last(full_m)))
+        @warn "The two scans do not overlap in mm, so the middles of the scans are the start. Check `spacing` and `origin`."
+        A[1:3, 4] .= ((full_m.first .+ _last(full_m)) .- (full_s.first .+ _last(full_s))) ./ 2
     end
 
     # ---- the nodes, over the box and a little more

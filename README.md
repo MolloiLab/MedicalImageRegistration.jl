@@ -28,22 +28,39 @@ Pkg.add("MedicalImageRegistration")
 using MedicalImageRegistration
 using CUDA # optional, for an NVIDIA GPU
 
-# (X, Y, Z) arrays of Float32 in HU, spacing in mm. On the processor, leave out CuArray.
-with_contrast = PhysicalImage(CuArray(ct_1); spacing = (0.8f0, 0.8f0, 0.8f0))
-without = PhysicalImage(CuArray(ct_2); spacing = (0.8f0, 0.8f0, 3.0f0))
+# (X, Y, Z) arrays in HU, spacing in mm. Without a GPU, leave out CuArray.
+moving = PhysicalImage(CuArray(with_contrast); spacing = (0.8, 0.8, 0.8))
+static = PhysicalImage(CuArray(without_contrast); spacing = (0.8, 0.8, 3.0))
 
-motion = register_anatomy(with_contrast, without) # by the images alone
-
-arteries = transform_points(motion, center_lines) # points in mm, 3 x n
-labels = transform_labels(motion, label_map, with_contrast, without)
-image = transform_image(motion, with_contrast, without) # the scan itself
+motion = register_anatomy(moving, static)
 ```
 
-Label maps of the heart, from any segmentation program, make the result more accurate. Put them on the same device as the scans:
+Label maps of the heart, from any segmentation program, make the result more accurate:
 
 ```julia
-motion = register_anatomy(with_contrast, without; moving_labels, static_labels)
+motion = register_anatomy(moving, static; moving_labels, static_labels)
 ```
+
+## Which function do I use?
+
+**To measure CT numbers, move the labels and never the scan.** Make the scan that you measure the `static` one. Its voxels are not touched, so every CT number stays exactly as the scanner made it.
+
+```julia
+arteries = transform_labels(motion, artery_labels, moving, static) # on the voxels of `static`
+values = static.data[vec(arteries .> 0)]                           # original CT numbers
+```
+
+| I want to | Use | CT numbers |
+| :--- | :--- | :--- |
+| Measure: calcium score, mean HU, volume, noise | `transform_labels`, then measure on `static` | **Original** |
+| Carry center lines or landmarks | `transform_points` | Not used |
+| Look at both scans side by side | `transform_image` | Averaged, for viewing only |
+| Move the scan and keep its CT values | `transform_image(...; interpolation = :nearest)` | Original values, but voxels can be repeated or lost |
+| See where the body stretched | `volume_change` | Not used |
+
+In a test with simulated calcium in 3 mm slices, `transform_image` changed the Agatston score by up to 12% and lowered the highest CT number by 12% on average. With `:nearest`, the score changed by up to 2.4%. When the labels are moved instead, no CT number changes.
+
+Carried labels can be 2 to 3 mm off, so leave a small margin around thin structures such as arteries.
 
 ## How well does it work?
 
@@ -68,20 +85,19 @@ Write it as plain Julia. [Enzyme.jl](https://github.com/EnzymeAD/Enzyme.jl) find
 ```julia
 smooth_absolute(moved, static) = sum(sqrt.((moved .- static).^2 .+ 0.01f0)) / length(moved)
 
-motion = register_anatomy(with_contrast, without; loss = smooth_absolute)
+motion = register_anatomy(moving, static; loss = smooth_absolute)
 ```
 
-The [guide](docs/guide.md) covers the other tools, the other losses, and exact CT numbers.
+The [guide](docs/guide.md) covers the other tools, the other losses, and CT scans in practice.
 
-## What is inside
+## All registrations
 
 | Function | Use |
 | :--- | :--- |
 | `register_anatomy` | Two CT scans of one body, with or without contrast |
 | `register` with `AffineRegistration` | Shift, turn, scale, and shear, in 2D and 3D |
 | `register` with `SyNRegistration` | Smooth motion that can be inverted, in 3D |
-| `register_clinical` | Scans with different voxel sizes, with CT numbers kept as they are |
-| `volume_change` | Where the motion stretches, and whether it folds |
+| `register_clinical` | Scans with different voxel sizes, by shift, turn, scale, and shear or by smooth motion |
 
 ## Credits
 

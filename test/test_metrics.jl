@@ -428,7 +428,6 @@ end
     using PythonCall
 
     sys = pyimport("sys")
-    sys.path.append("/Users/daleblack/Documents/dev/torchreg_temp")
 
     torch = pyimport("torch")
     torchreg_metrics = pyimport("torchreg.metrics")

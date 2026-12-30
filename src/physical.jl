@@ -36,6 +36,10 @@ img = PhysicalImage(data_2d)
   - y_mm = origin[2] + (j - 1) * spacing[2]
   - z_mm = origin[3] + (k - 1) * spacing[3]
 
+# CT scans
+CT numbers stored as integers (`Int16`) become `Float32`, which holds them exactly. `spacing` must be positive. Both scans of a
+registration must run in the same directions along X, Y, and Z, so flip or permute the array first if they do not.
+
 # Why this matters
 For cardiac CT with 3mm static and 0.5mm moving:
 - Without spacing: 10 voxels = same displacement (WRONG!)
@@ -61,6 +65,7 @@ function PhysicalImage(
     spacing::NTuple{2,<:Real}=(one(T), one(T)),
     origin::NTuple{2,<:Real}=(zero(T), zero(T))
 ) where T
+    _check_spacing(spacing)
     spacing_3d = (T(spacing[1]), T(spacing[2]), one(T))
     origin_3d = (T(origin[1]), T(origin[2]), zero(T))
     return PhysicalImage{T, 4, typeof(data)}(data, spacing_3d, origin_3d)
@@ -76,6 +81,7 @@ function PhysicalImage(
     spacing::NTuple{3,<:Real}=(one(T), one(T), one(T)),
     origin::NTuple{3,<:Real}=(zero(T), zero(T), zero(T))
 ) where T
+    _check_spacing(spacing)
     spacing_t = (T(spacing[1]), T(spacing[2]), T(spacing[3]))
     origin_t = (T(origin[1]), T(origin[2]), T(origin[3]))
     return PhysicalImage{T, 5, typeof(data)}(data, spacing_t, origin_t)
@@ -87,6 +93,12 @@ end
 A plain volume (X, Y, Z): one channel, one batch. The data is reshaped to (X, Y, Z, 1, 1), not copied.
 """
 PhysicalImage(data::AbstractArray{T,3}; kw...) where {T} = PhysicalImage(reshape(data, size(data)..., 1, 1); kw...)
+
+# CT numbers are often stored as integers. Spacing and origin share the element type, so an Int16 scan would round 0.5 mm.
+PhysicalImage(data::AbstractArray{<:Integer,4}; kw...) = PhysicalImage(Float32.(data); kw...)
+PhysicalImage(data::AbstractArray{<:Integer,5}; kw...) = PhysicalImage(Float32.(data); kw...)
+
+_check_spacing(s) = all(x -> isfinite(x) && x > 0, s) || throw(ArgumentError("spacing must be positive, in mm: $s"))
 
 # ============================================================================
 # Basic Accessors and Properties

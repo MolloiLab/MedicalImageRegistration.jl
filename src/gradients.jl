@@ -71,7 +71,7 @@ function _back!((da, dg), d, (a, g), ::typeof(grid_sample); padding_mode::Symbol
     end
     return nothing
 end
-function _back!((dt, _), d, _, ::typeof(affine_grid); align_corners::Bool=true)
+function _back!((dt, _), d, args, ::typeof(affine_grid); align_corners::Bool=true)
     dt === nothing && return nothing
     return ndims(d) == 4 ? _∇affine_grid_theta_2d!(dt, d, Val(align_corners)) : _∇affine_grid_theta_3d!(dt, d, Val(align_corners))
 end
@@ -139,7 +139,7 @@ Base.reshape(v::Voxels, dims::Dims) = Voxels(reshape(v.data, dims))
 _element_now(a, i) = Array(view(a, i:i))[1]
 @noinline EnzymeRules.augmented_primal(config::_Reverse, ::Const{typeof(_element)}, ::Type{<:Annotation}, a::Annotation, i::Const) =
     EnzymeRules.AugmentedReturn(EnzymeRules.needs_primal(config) ? _element(a.val, i.val) : nothing, nothing, nothing)
-@noinline function EnzymeRules.reverse(::_Reverse, ::Const{typeof(_element)}, back, _, a::Annotation, i::Const)
+@noinline function EnzymeRules.reverse(::_Reverse, ::Const{typeof(_element)}, back, tape, a::Annotation, i::Const)
     back isa Active && a isa Duplicated && a.dval !== a.val && (view(a.dval, i.val:i.val) .+= back.val)
     return (nothing, nothing)
 end

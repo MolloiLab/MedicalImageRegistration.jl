@@ -84,6 +84,9 @@ end
         @test eltype(carried) == UInt8 && issubset(unique(carried), 0:3)
         @test 2count((carried .> 0) .& (ls .> 0)) / (count(>(0), carried) + count(>(0), ls)) > 0.93
         @test size(transform_image(reg, moving, static)) == size(ls)
+        kept = transform_image(reg, moving, static; interpolation=:nearest, outside=-1000)
+        @test size(kept) == size(ls) && issubset(Set(kept), push!(Set(moving.data), -1000))
+        @test_throws ArgumentError transform_image(reg, moving, static; interpolation=:cubic)
     end
     @testset "plain (X, Y, Z) volumes" begin
         plain(p) = PhysicalImage(p.data[:, :, :, 1, 1]; spacing=p.spacing, origin=p.origin)
@@ -93,6 +96,23 @@ end
         @test transform_points(one_, points) ≈ transform_points(two, points) atol = 1e-3
         @test size(transform_image(one_, a, b)) == size(ls)
         @test size(transform_labels(one_, lm, a, b)) == size(ls)
+    end
+    @testset "scans as they come" begin
+        a, b, mm, ss = moving.data[:, :, :, 1, 1], static.data[:, :, :, 1, 1], moving.spacing, static.spacing
+        whole = PhysicalImage(round.(Int16, a); spacing=(0.8, 0.8, 0.5))
+        @test eltype(whole) == Float32 && whole.spacing == (0.8f0, 0.8f0, 0.5f0) && whole.data[:, :, :, 1, 1] == round.(a)
+        @test_throws ArgumentError PhysicalImage(a; spacing=(1, 1, 0))
+        damaged = copy(a)
+        damaged[1:997:end] .= NaN32            # missing values
+        damaged[1:3, :, :] .= -3024            # outside the round scan
+        damaged[60:63, 40:43, 30:36] .= 30000  # metal
+        for (m, s) in ((round.(Int16, a), round.(Int16, b)), (a, Float64.(b)), (damaged, b))
+            @test error_mm(register_anatomy(PhysicalImage(m; spacing=mm), PhysicalImage(s; spacing=ss))) < 2
+        end
+        away = [400, -300, 900]
+        reg = @test_logs (:warn, r"do not overlap") match_mode = :any register_anatomy(moving, PhysicalImage(b; spacing=ss, origin=Tuple(away)))
+        @test median(norm.(eachcol(transform_points(reg, points) - truth .- away))) < 2
+        @test_throws ArgumentError register_anatomy(moving, static; moving_labels=Int16.(lm) .* Int16(100), static_labels=Int16.(ls) .* Int16(100))
     end
     @testset "a loss of the user: $name" for (name, loss, most) in (
             ("mean square", (m, s) -> sum(abs2, m .- s) / length(m), 2.0),

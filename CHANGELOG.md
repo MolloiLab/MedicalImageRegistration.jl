@@ -1,5 +1,29 @@
 # Changelog
 
+## [Unreleased]
+
+### Breaking
+
+* Enzyme is the only source of gradients. Mooncake and its rules are gone: call `loss_and_gradient`, or Enzyme itself.
+* `SyNRegistration` gives different, correct results, because of the fixes below.
+
+### Added
+
+* `register_anatomy`: the motion between two CT scans of one body with different contrast, in mm, with label maps or by the images alone.
+* `transform_points`, `transform_labels`, `transform_image`, and `volume_change` for the motion it finds.
+* Any loss written as plain Julia works, on the CPU and the GPU.
+
+* `transform_image` takes `interpolation = :nearest`, which gives only original CT numbers.
+* Scans that do not overlap in mm start at their middles, with a warning.
+
+### Fixed
+
+* `Int16` scans no longer round the voxel size, and scans of two number types can be registered.
+* Missing values (`NaN`) no longer spoil `register_anatomy`.
+* The deformable registration ignored the chosen loss and always used the mean squared difference.
+* The gradient of its velocity and of its elasticity were wrong, and the midpoint term was missing.
+* `transform` applied only half of the motion.
+
 ## [0.1.2](https://github.com/MolloiLab/MedicalImageRegistration.jl/compare/v0.1.1...v0.1.2) (2026-11-13)
 
 

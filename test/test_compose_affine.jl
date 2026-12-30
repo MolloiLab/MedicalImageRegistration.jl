@@ -292,7 +292,6 @@ end
 const _torchreg_available = try
     using PythonCall
     sys = pyimport("sys")
-    sys.path.append("/Users/daleblack/Documents/dev/torchreg_temp")
     pyimport("torchreg.affine")
     true
 catch
@@ -304,7 +303,6 @@ if _torchreg_available
     using PythonCall
 
     sys = pyimport("sys")
-    sys.path.append("/Users/daleblack/Documents/dev/torchreg_temp")
 
     torch = pyimport("torch")
     torchreg_affine = pyimport("torchreg.affine")
