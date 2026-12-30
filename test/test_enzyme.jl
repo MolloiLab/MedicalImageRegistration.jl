@@ -96,7 +96,7 @@ end
                 ("sampling in 2D", grid_sample, (p, g) -> MR._grid_sample_2d(p, g, zeros_, yes, bilinear), (a2, grid2)),
                 ("affine grid", t -> affine_grid(t, n), t -> MR._affine_grid_3d(t, n, yes), (theta,)),
                 ("affine parameters", compose_affine, MR._compose_affine_3d, (randn(rng, 3, 2), randn(rng, 3, 3, 2), 1 .+ rand(rng, 3, 2), rand(rng, 3, 2))),
-                ("elasticity", linear_elasticity, u -> MR._boxed(MR._total_elasticity(u, 2.0, 1.0) / length(u), u), (v,)))
+                ("elasticity", linear_elasticity, u -> MR._boxed(MR._total_elasticity(u, 2.0, 1.0) / (length(u) ÷ 3), u), (v,)))
             w = randn(rng, size(f(x...))...)
             hand, alone = slopes(f, w, x...), slopes(plain, w, x...)
             @testset "$name" for (p, q) in zip(hand, alone)
@@ -155,7 +155,8 @@ end
             before = mse_loss(Array(m), Array(s))[1]
             fit(make, loss) = (Random.seed!(1); r = register(make(), m, s; loss_fn=loss); Array(r isa Tuple ? r[1] : r))
             affine() = AffineRegistration{T}(; scales=(2, 1), iterations=(40, 40), learning_rate=T(0.01), array_type=D)
-            syn() = SyNRegistration{T}(; scales=(2, 1), iterations=(10, 10), verbose=false, array_type=D)
+            # the images are blurred by sigma_img * 200 / smallest side: the usual 0.2 suits 200 voxels, and would wipe out these 11
+            syn() = SyNRegistration{T}(; scales=(2, 1), iterations=(10, 10), sigma_img=T(0.02), verbose=false, array_type=D)
             for make in (affine, syn)
                 ours, mine = fit(make, mse_loss), fit(make, mean_square)
                 @test mse_loss(ours, Array(s))[1] < 0.6 * before
