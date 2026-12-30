@@ -1,10 +1,8 @@
-# Test compose_affine on GPU (Metal) with Mooncake AD
+# Test compose_affine on GPU (Metal)
 
 using Test
 using MedicalImageRegistration
 using StableRNGs
-import Mooncake
-import Mooncake: CoDual, NoFData, NoRData
 
 # Include test helpers for conditional GPU testing
 include("test_helpers.jl")
@@ -133,7 +131,7 @@ end
 # ============================================================================
 
 @testset "compose_affine 2D gradients" begin
-    @testset "Mooncake rrule!! on CPU" begin
+    @testset "Gradient on CPU" begin
         translation = zeros(Float32, 2, 1)
         rotation = Float32.(reshape([1 0; 0 1], 2, 2, 1))
         zoom = ones(Float32, 2, 1)
@@ -144,25 +142,25 @@ end
         d_zoom = zeros(Float32, 2, 1)
         d_shear = zeros(Float32, 2, 1)
 
-        translation_codual = CoDual(translation, d_translation)
-        rotation_codual = CoDual(rotation, d_rotation)
-        zoom_codual = CoDual(zoom, d_zoom)
-        shear_codual = CoDual(shear, d_shear)
-        fn_codual = CoDual(compose_affine, NoFData())
+        translation_codual = Both(translation, d_translation)
+        rotation_codual = Both(rotation, d_rotation)
+        zoom_codual = Both(zoom, d_zoom)
+        shear_codual = Both(shear, d_shear)
+        fn_codual = Both(compose_affine, nothing)
 
-        output_codual, pullback = Mooncake.rrule!!(fn_codual, translation_codual, rotation_codual, zoom_codual, shear_codual)
+        output_codual, pullback = with_way_back(fn_codual, translation_codual, rotation_codual, zoom_codual, shear_codual)
 
         @test size(output_codual.x) == (2, 3, 1)
 
         output_codual.dx .= 1.0f0
-        pullback(NoRData())
+        pullback()
 
         # Translation gradient should be 1 for each element
         @test isapprox(d_translation, ones(Float32, 2, 1); rtol=1e-5)
     end
 
     if METAL_AVAILABLE
-        @testset "Mooncake rrule!! on Metal" begin
+        @testset "Gradient on Metal" begin
             translation = MtlArray(zeros(Float32, 2, 1))
             rotation = MtlArray(Float32.(reshape([1 0; 0 1], 2, 2, 1)))
             zoom = MtlArray(ones(Float32, 2, 1))
@@ -173,18 +171,18 @@ end
             d_zoom = Metal.zeros(Float32, 2, 1)
             d_shear = Metal.zeros(Float32, 2, 1)
 
-            translation_codual = CoDual(translation, d_translation)
-            rotation_codual = CoDual(rotation, d_rotation)
-            zoom_codual = CoDual(zoom, d_zoom)
-            shear_codual = CoDual(shear, d_shear)
-            fn_codual = CoDual(compose_affine, NoFData())
+            translation_codual = Both(translation, d_translation)
+            rotation_codual = Both(rotation, d_rotation)
+            zoom_codual = Both(zoom, d_zoom)
+            shear_codual = Both(shear, d_shear)
+            fn_codual = Both(compose_affine, nothing)
 
-            output_codual, pullback = Mooncake.rrule!!(fn_codual, translation_codual, rotation_codual, zoom_codual, shear_codual)
+            output_codual, pullback = with_way_back(fn_codual, translation_codual, rotation_codual, zoom_codual, shear_codual)
 
             @test output_codual.x isa MtlArray
 
             output_codual.dx .= 1.0f0
-            pullback(NoRData())
+            pullback()
 
             @test isapprox(Array(d_zoom), ones(Float32, 2, 1); rtol=1e-5)
         end
@@ -211,15 +209,15 @@ end
         d_zoom = zeros(Float32, 2, 1)
         d_shear = zeros(Float32, 2, 1)
 
-        translation_codual = CoDual(translation, d_translation)
-        rotation_codual = CoDual(rotation, d_rotation)
-        zoom_codual = CoDual(zoom, d_zoom)
-        shear_codual = CoDual(shear, d_shear)
-        fn_codual = CoDual(compose_affine, NoFData())
+        translation_codual = Both(translation, d_translation)
+        rotation_codual = Both(rotation, d_rotation)
+        zoom_codual = Both(zoom, d_zoom)
+        shear_codual = Both(shear, d_shear)
+        fn_codual = Both(compose_affine, nothing)
 
-        output_codual, pullback = Mooncake.rrule!!(fn_codual, translation_codual, rotation_codual, zoom_codual, shear_codual)
+        output_codual, pullback = with_way_back(fn_codual, translation_codual, rotation_codual, zoom_codual, shear_codual)
         output_codual.dx .= 1.0f0
-        pullback(NoRData())
+        pullback()
 
         @test isapprox(d_zoom[1, 1], fd_grad; rtol=1e-2)
     end
@@ -227,7 +225,7 @@ end
 
 @testset "compose_affine 3D gradients" begin
     if METAL_AVAILABLE
-        @testset "Mooncake rrule!! on Metal 3D" begin
+        @testset "Gradient on Metal 3D" begin
             translation = MtlArray(zeros(Float32, 3, 1))
             rotation = MtlArray(Float32.(reshape([1 0 0; 0 1 0; 0 0 1], 3, 3, 1)))
             zoom = MtlArray(ones(Float32, 3, 1))
@@ -238,26 +236,26 @@ end
             d_zoom = Metal.zeros(Float32, 3, 1)
             d_shear = Metal.zeros(Float32, 3, 1)
 
-            translation_codual = CoDual(translation, d_translation)
-            rotation_codual = CoDual(rotation, d_rotation)
-            zoom_codual = CoDual(zoom, d_zoom)
-            shear_codual = CoDual(shear, d_shear)
-            fn_codual = CoDual(compose_affine, NoFData())
+            translation_codual = Both(translation, d_translation)
+            rotation_codual = Both(rotation, d_rotation)
+            zoom_codual = Both(zoom, d_zoom)
+            shear_codual = Both(shear, d_shear)
+            fn_codual = Both(compose_affine, nothing)
 
-            output_codual, pullback = Mooncake.rrule!!(fn_codual, translation_codual, rotation_codual, zoom_codual, shear_codual)
+            output_codual, pullback = with_way_back(fn_codual, translation_codual, rotation_codual, zoom_codual, shear_codual)
 
             @test output_codual.x isa MtlArray
             @test size(output_codual.x) == (3, 4, 1)
 
             output_codual.dx .= 1.0f0
-            pullback(NoRData())
+            pullback()
 
             # Translation gradients should be 1
             @test isapprox(Array(d_translation), ones(Float32, 3, 1); rtol=1e-5)
         end
     end
 
-    @testset "Mooncake rrule!! on CPU 3D" begin
+    @testset "Gradient on CPU 3D" begin
         translation = zeros(Float32, 3, 1)
         rotation = Float32.(reshape([1 0 0; 0 1 0; 0 0 1], 3, 3, 1))
         zoom = ones(Float32, 3, 1)
@@ -268,18 +266,18 @@ end
         d_zoom = zeros(Float32, 3, 1)
         d_shear = zeros(Float32, 3, 1)
 
-        translation_codual = CoDual(translation, d_translation)
-        rotation_codual = CoDual(rotation, d_rotation)
-        zoom_codual = CoDual(zoom, d_zoom)
-        shear_codual = CoDual(shear, d_shear)
-        fn_codual = CoDual(compose_affine, NoFData())
+        translation_codual = Both(translation, d_translation)
+        rotation_codual = Both(rotation, d_rotation)
+        zoom_codual = Both(zoom, d_zoom)
+        shear_codual = Both(shear, d_shear)
+        fn_codual = Both(compose_affine, nothing)
 
-        output_codual, pullback = Mooncake.rrule!!(fn_codual, translation_codual, rotation_codual, zoom_codual, shear_codual)
+        output_codual, pullback = with_way_back(fn_codual, translation_codual, rotation_codual, zoom_codual, shear_codual)
 
         @test size(output_codual.x) == (3, 4, 1)
 
         output_codual.dx .= 1.0f0
-        pullback(NoRData())
+        pullback()
 
         # Translation gradients should be 1
         @test isapprox(d_translation, ones(Float32, 3, 1); rtol=1e-5)

@@ -1,12 +1,10 @@
-# Test Mutual Information loss on GPU (Metal) with Mooncake AD
+# Test Mutual Information loss on GPU (Metal)
 # Tests mi_loss and nmi_loss for multi-modal registration
 
 using Test
 using MedicalImageRegistration
 using StableRNGs
 import AcceleratedKernels as AK
-import Mooncake
-import Mooncake: CoDual, NoFData, NoRData
 
 # Include test helpers for conditional GPU testing
 include("test_helpers.jl")
@@ -176,12 +174,12 @@ end
         # Create CoDuals
         moving_fdata = zeros(Float32, size(moving))
         static_fdata = zeros(Float32, size(static))
-        moving_codual = CoDual(moving, moving_fdata)
-        static_codual = CoDual(static, static_fdata)
+        moving_codual = Both(moving, moving_fdata)
+        static_codual = Both(static, static_fdata)
 
         # Forward pass via rrule!!
-        output_codual, pb = Mooncake.rrule!!(
-            CoDual(mi_loss, NoFData()),
+        output_codual, pb = with_way_back(
+            Both(mi_loss, nothing),
             moving_codual,
             static_codual;
             num_bins=16,
@@ -192,7 +190,7 @@ end
         fill!(output_codual.dx, 1.0f0)
 
         # Backward pass
-        pb(NoRData())
+        pb()
 
         # Check gradients are finite and non-zero
         @test all(isfinite.(moving_fdata))
@@ -215,10 +213,10 @@ end
             moving_fdata = Metal.zeros(Float32, size(moving_mtl))
             static_fdata = Metal.zeros(Float32, size(static_mtl))
 
-            output_codual, pb = Mooncake.rrule!!(
-                CoDual(mi_loss, NoFData()),
-                CoDual(moving_mtl, moving_fdata),
-                CoDual(static_mtl, static_fdata);
+            output_codual, pb = with_way_back(
+                Both(mi_loss, nothing),
+                Both(moving_mtl, moving_fdata),
+                Both(static_mtl, static_fdata);
                 num_bins=32,
                 sigma=1.0f0
             )
@@ -227,7 +225,7 @@ end
             @test output_codual.dx isa MtlArray
 
             fill!(output_codual.dx, 1.0f0)
-            pb(NoRData())
+            pb()
 
             @test moving_fdata isa MtlArray
             # Check gradient is non-zero
@@ -305,16 +303,16 @@ end
         moving_fdata = zeros(Float32, size(moving))
         static_fdata = zeros(Float32, size(static))
 
-        output_codual, pb = Mooncake.rrule!!(
-            CoDual(nmi_loss, NoFData()),
-            CoDual(moving, moving_fdata),
-            CoDual(static, static_fdata);
+        output_codual, pb = with_way_back(
+            Both(nmi_loss, nothing),
+            Both(moving, moving_fdata),
+            Both(static, static_fdata);
             num_bins=16,
             sigma=1.5f0
         )
 
         fill!(output_codual.dx, 1.0f0)
-        pb(NoRData())
+        pb()
 
         @test all(isfinite.(moving_fdata))
         @test _get_scalar(abs.(moving_fdata)) > 0
@@ -334,17 +332,17 @@ end
             moving_fdata = Metal.zeros(Float32, size(moving_mtl))
             static_fdata = Metal.zeros(Float32, size(static_mtl))
 
-            output_codual, pb = Mooncake.rrule!!(
-                CoDual(nmi_loss, NoFData()),
-                CoDual(moving_mtl, moving_fdata),
-                CoDual(static_mtl, static_fdata);
+            output_codual, pb = with_way_back(
+                Both(nmi_loss, nothing),
+                Both(moving_mtl, moving_fdata),
+                Both(static_mtl, static_fdata);
                 num_bins=32,
                 sigma=1.0f0
             )
 
             @test output_codual.x isa MtlArray
             fill!(output_codual.dx, 1.0f0)
-            pb(NoRData())
+            pb()
 
             @test moving_fdata isa MtlArray
             @test _get_scalar(abs.(Array(moving_fdata))) > 0

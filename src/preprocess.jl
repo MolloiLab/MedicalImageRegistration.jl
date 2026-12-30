@@ -1,5 +1,5 @@
 # Preprocessing pipeline for clinical CT registration
-# GPU-first architecture with AK.foreachindex
+# One plain loop body per operation, on the CPU and the GPU (loops.jl)
 #
 # Functions for initial alignment before optimization:
 # - center_of_mass: intensity-weighted COM in physical coordinates
@@ -63,11 +63,11 @@ function _center_of_mass_3d(image::PhysicalImage{T, 5}, threshold::T) where T
 
     # Allocate accumulators (4 values: sum_weight, sum_x, sum_y, sum_z)
     # One set per batch element
-    accum = similar(data, 4, N)
+    accum = _new(data, 4, N)
     fill!(accum, zero(T))
 
     # First pass: accumulate weighted positions using atomic operations
-    AK.foreachindex(data) do idx
+    _each(data) do idx
         # Convert linear index to (i, j, k, c, n)
         idx_0 = idx - 1
         i = idx_0 % X + 1
@@ -132,10 +132,10 @@ function _center_of_mass_2d(image::PhysicalImage{T, 4}, threshold::T) where T
     ox, oy = image.origin[1], image.origin[2]
 
     # Allocate accumulators (3 values: sum_weight, sum_x, sum_y)
-    accum = similar(data, 3, N)
+    accum = _new(data, 3, N)
     fill!(accum, zero(T))
 
-    AK.foreachindex(data) do idx
+    _each(data) do idx
         idx_0 = idx - 1
         i = idx_0 % X + 1
         idx_0 = idx_0 ÷ X
@@ -463,7 +463,7 @@ function crop_to_overlap(
     return PhysicalImage(cropped_data; spacing=(image.spacing[1], image.spacing[2]), origin=new_origin)
 end
 
-# GPU-compatible cropping using AK.foreachindex
+# GPU-compatible cropping
 function _crop_3d(
     data::AbstractArray{T, 5},
     i_start::Int, i_end::Int,
@@ -475,9 +475,9 @@ function _crop_3d(
     Y_out = j_end - j_start + 1
     Z_out = k_end - k_start + 1
 
-    output = similar(data, X_out, Y_out, Z_out, C, N)
+    output = _new(data, X_out, Y_out, Z_out, C, N)
 
-    AK.foreachindex(output) do idx
+    _each(output) do idx
         idx_0 = idx - 1
         i_out = idx_0 % X_out + 1
         idx_0 = idx_0 ÷ X_out
@@ -510,9 +510,9 @@ function _crop_2d(
     X_out = i_end - i_start + 1
     Y_out = j_end - j_start + 1
 
-    output = similar(data, X_out, Y_out, C, N)
+    output = _new(data, X_out, Y_out, C, N)
 
-    AK.foreachindex(output) do idx
+    _each(output) do idx
         idx_0 = idx - 1
         i_out = idx_0 % X_out + 1
         idx_0 = idx_0 ÷ X_out
@@ -578,9 +578,9 @@ function window_intensity(
 end
 
 function _window_intensity_impl(data::AbstractArray{T}, min_val::T, max_val::T) where T
-    output = similar(data)
+    output = _new(data)
 
-    AK.foreachindex(output) do idx
+    _each(output) do idx
         @inbounds val = data[idx]
         @inbounds output[idx] = clamp(val, min_val, max_val)
         return nothing

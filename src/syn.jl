@@ -1,6 +1,5 @@
-# GPU-accelerated SyN diffeomorphic registration with Mooncake AD support
+# GPU-accelerated SyN diffeomorphic registration
 # Uses AcceleratedKernels.jl for cross-platform GPU execution
-# Dependencies imported by parent module: AK, Mooncake, CoDual, NoFData, NoRData, @is_primitive, MinimalCtx, Atomix
 
 # ============================================================================
 # Julia Array Convention for SyN: (X, Y, Z, D, N) for velocity/displacement fields
@@ -41,7 +40,7 @@ function _create_identity_grid_3d(shape::NTuple{3,Int}, reference::AbstractArray
     end
 
     # Transfer to same device as reference
-    grid = similar(reference, 3, X, Y, Z, N)
+    grid = _new(reference, 3, X, Y, Z, N)
     copyto!(grid, grid_cpu)
     return grid
 end
@@ -85,11 +84,11 @@ function spatial_transform(
 
     # For each batch, add displacement to identity grid
     # Output grid shape: (3, X, Y, Z, N)
-    grid = similar(v, 3, X, Y, Z, N)
+    grid = _new(v, 3, X, Y, Z, N)
 
     # Permute v from (X, Y, Z, D, N) to (D, X, Y, Z, N) format
     # v_perm[d, i, j, k, n] = v[i, j, k, d, n]
-    v_perm = similar(v, 3, X, Y, Z, N)
+    v_perm = _new(v, 3, X, Y, Z, N)
     _permute_velocity_to_grid!(v_perm, v)
 
     # Combine: grid = identity + displacement
@@ -103,7 +102,6 @@ end
     _permute_velocity_to_grid!(v_perm, v)
 
 Permute velocity from (X, Y, Z, D, N) to (D, X, Y, Z, N) format.
-GPU-compatible using AK.foreachindex.
 """
 function _permute_velocity_to_grid!(
     v_perm::AbstractArray{T,5},
@@ -111,7 +109,7 @@ function _permute_velocity_to_grid!(
 ) where T
     X, Y, Z, D, N = size(v)
 
-    AK.foreachindex(v) do idx
+    _each(v) do idx
         i, j, k, d, n = _linear_to_cartesian_5d_syn(idx, X, Y, Z, D)
         @inbounds v_perm[d, i, j, k, n] = v[i, j, k, d, n]
     end
@@ -132,7 +130,7 @@ function _add_displacement_to_grid!(
 ) where T
     _, X, Y, Z, N = size(grid)
 
-    AK.foreachindex(grid) do idx
+    _each(grid) do idx
         d, i, j, k, n = _linear_to_cartesian_5d_grid(idx, X, Y, Z, N)
         # id_grid has N=1, so always use batch index 1
         @inbounds grid[idx] = id_grid[d, i, j, k, 1] + v_perm[d, i, j, k, n]
@@ -195,7 +193,10 @@ function diffeomorphic_transform(
 ) where T
     # Scale velocity by 2^(-time_steps)
     scale = T(2)^(-time_steps)
-    v_scaled = v .* scale
+    v_scaled = _new(v)
+    _each(v) do i
+        @inbounds v_scaled[i] = v[i] * scale
+    end
 
     # Repeated composition: v = v + warp(v, v)
     result = v_scaled
@@ -234,7 +235,11 @@ function composition_transform(
     v1_warped = _warp_displacement(v1, v2; align_corners=align_corners, padding_mode=padding_mode)
 
     # Add v2: result = v2 + v1_warped
-    return v2 .+ v1_warped
+    result = _new(v2)
+    _each(v2) do i
+        @inbounds result[i] = v2[i] + v1_warped[i]
+    end
+    return result
 end
 
 """
@@ -256,10 +261,10 @@ function _warp_displacement(
     id_grid = _create_identity_grid_3d((X, Y, Z), v1)
 
     # Permute v2 and add to identity grid
-    v2_perm = similar(v2, 3, X, Y, Z, N)
+    v2_perm = _new(v2, 3, X, Y, Z, N)
     _permute_velocity_to_grid!(v2_perm, v2)
 
-    grid = similar(v2, 3, X, Y, Z, N)
+    grid = _new(v2, 3, X, Y, Z, N)
     _add_displacement_to_grid!(grid, id_grid, v2_perm)
 
     # Sample v1 at grid positions - need to reshape v1 for grid_sample
@@ -310,11 +315,9 @@ function gauss_smoothing(
         return copy(x)
     end
 
-    # Compute kernel size if not provided
-    # Following torchreg: kernel_size = 1 + 2 * max(1, shape // 50)
+    # Compute kernel size if not provided: wide enough for the sigma that was asked for
     if kernel_size === nothing
-        half_k = max.(1, (X, Y, Z) .÷ 50)
-        kernel_size = 1 .+ 2 .* half_k
+        kernel_size = 1 .+ 2 .* _gauss_half_width((X, Y, Z), sigma)
     end
     kx, ky, kz = kernel_size
 
@@ -325,6 +328,9 @@ function gauss_smoothing(
 
     return result
 end
+
+"Half width of the kernel per axis: at least torchreg's (`max(1, shape ÷ 50)`), and three sigma, or the kernel cuts the Gaussian short."
+_gauss_half_width(shape::NTuple{3,Int}, sigma::AbstractVector) = ntuple(d -> max(1, shape[d] ÷ 50, ceil(Int, 3 * sigma[d])), 3)
 
 """
     _gauss_smooth_axis(x, sigma, kernel_size, axis)
@@ -343,7 +349,7 @@ function _gauss_smooth_axis(
     end
 
     X, Y, Z, C, N = size(x)
-    output = similar(x)
+    output = _new(x)
 
     # Compute 1D Gaussian kernel on CPU then transfer
     half_k = kernel_size ÷ 2
@@ -356,10 +362,10 @@ function _gauss_smooth_axis(
     kernel_cpu ./= kernel_sum
 
     # Transfer kernel to GPU
-    kernel_arr = similar(x, kernel_size)
+    kernel_arr = _new(x, kernel_size)
     copyto!(kernel_arr, kernel_cpu)
 
-    # Apply convolution along specified axis using AK.foreachindex
+    # Apply convolution along specified axis
     _apply_1d_conv!(output, x, kernel_arr, half_k, axis)
 
     return output
@@ -380,7 +386,7 @@ function _apply_1d_conv!(
     X, Y, Z, C, N = size(x)
     kernel_size = length(kernel)
 
-    AK.foreachindex(output) do idx
+    _each(output) do idx
         i, j, k, c, n = _linear_to_cartesian_5d_syn(idx, X, Y, Z, C)
 
         acc = zero(T)
@@ -404,6 +410,51 @@ function _apply_1d_conv!(
     end
 
     return nothing
+end
+
+"""
+    _∇gauss_smoothing(d_output, sigma)
+
+The transpose of `gauss_smoothing` (replicate padding included): from the gradient of the smoothed array to that of the array.
+"""
+_∇gauss_smoothing(d_output::AbstractArray{T,5}, sigma::T; kw...) where T = _∇gauss_smoothing(d_output, T[sigma, sigma, sigma]; kw...)
+
+function _∇gauss_smoothing(d_output::AbstractArray{T,5}, sigma::AbstractVector{T}; kernel_size=nothing) where T
+    all(s -> s < T(0.1), sigma) && return copy(d_output)
+    X, Y, Z = size(d_output, 1), size(d_output, 2), size(d_output, 3)
+    result = d_output
+    for axis in 3:-1:1
+        half_k = kernel_size === nothing ? _gauss_half_width((X, Y, Z), sigma)[axis] : kernel_size[axis] ÷ 2
+        result = _∇gauss_smooth_axis(result, sigma[axis], half_k, axis)
+    end
+    return result
+end
+
+function _∇gauss_smooth_axis(g::AbstractArray{T,5}, sigma::T, half_k::Int, axis::Int) where T
+    sigma < T(0.1) && return copy(g)
+    X, Y, Z, C, N = size(g)
+    len = (X, Y, Z)[axis]
+    w = T[exp(-T(o)^2 / (2 * sigma^2)) for o in -half_k:half_k]
+    w ./= sum(w)
+    kernel = _new(g, length(w))
+    copyto!(kernel, w)
+    out = _new(g)
+    _each(out) do idx
+        i, j, k, c, n = _linear_to_cartesian_5d_syn(idx, X, Y, Z, C)
+        p = axis == 1 ? i : axis == 2 ? j : k
+        acc = zero(T)
+        # every output voxel q that read this one: q + o == p, or was clamped onto it at either end
+        for q in max(1, p - half_k):min(len, p + half_k)
+            v = @inbounds axis == 1 ? g[q, j, k, c, n] : axis == 2 ? g[i, q, k, c, n] : g[i, j, q, c, n]
+            for o in -half_k:half_k
+                if clamp(q + o, 1, len) == p
+                    @inbounds acc += kernel[o + half_k + 1] * v
+                end
+            end
+        end
+        @inbounds out[idx] = acc
+    end
+    return out
 end
 
 # ============================================================================
@@ -436,33 +487,16 @@ function linear_elasticity(
     # Compute spatial gradients using finite differences
     # ∂u/∂x, ∂u/∂y, ∂u/∂z for each component u, v, w
 
-    # Allocate output
-    loss_arr = similar(flow, 1)
-    fill!(loss_arr, zero(T))
-
-    # Compute sum of squared strain tensor components
-    _compute_linear_elasticity!(loss_arr, flow, mu, lam)
-
-    # Average over all spatial positions
-    n_elements = T(X * Y * Z * N)
-    scale_arr = similar(loss_arr)
-    fill!(scale_arr, one(T) / n_elements)
-
-    result = similar(loss_arr)
-    AK.foreachindex(result) do idx
-        @inbounds result[idx] = loss_arr[idx] * scale_arr[idx]
-    end
-
-    return result
+    # Mean of the squared strain over all positions
+    return _boxed(_total_elasticity(flow, mu, lam) / T(X * Y * Z * N), flow)
 end
 
 """
-    _compute_linear_elasticity!(loss_arr, flow, mu, lam)
+    _total_elasticity(flow, mu, lam)
 
-Compute linear elasticity loss using GPU-compatible parallel reduction.
+Sum of the squared strain over the inner voxels.
 """
-function _compute_linear_elasticity!(
-    loss_arr::AbstractArray{T,1},
+function _total_elasticity(
     flow::AbstractArray{T,5},
     mu::T,
     lam::T
@@ -470,9 +504,9 @@ function _compute_linear_elasticity!(
     X, Y, Z, D, N = size(flow)
 
     # Create temporary array for per-element losses
-    elem_losses = similar(flow, X, Y, Z, N)
+    elem_losses = _new(flow, X, Y, Z, N)
 
-    AK.foreachindex(elem_losses) do idx
+    _each(elem_losses) do idx
         i, j, k, n = _linear_to_cartesian_4d_syn(idx, X, Y, Z)
 
         # Skip boundary where we can't compute gradients
@@ -523,14 +557,7 @@ function _compute_linear_elasticity!(
         @inbounds elem_losses[idx] = energy
     end
 
-    # Sum all element losses using AK.reduce
-    total_loss = AK.reduce(+, elem_losses; init=zero(T))
-
-    # Store in loss_arr
-    loss_arr_cpu = T[total_loss]
-    copyto!(loss_arr, loss_arr_cpu)
-
-    return nothing
+    return _total(elem_losses)
 end
 
 @inline function _linear_to_cartesian_4d_syn(idx::Int, X::Int, Y::Int, Z::Int)
@@ -561,13 +588,13 @@ function _∇spatial_transform_v!(
 
     # Create identity grid and combined grid
     id_grid = _create_identity_grid_3d((X, Y, Z), v)
-    v_perm = similar(v, 3, X, Y, Z, N)
+    v_perm = _new(v, 3, X, Y, Z, N)
     _permute_velocity_to_grid!(v_perm, v)
-    grid = similar(v, 3, X, Y, Z, N)
+    grid = _new(v, 3, X, Y, Z, N)
     _add_displacement_to_grid!(grid, id_grid, v_perm)
 
     # Get gradient w.r.t. grid from grid_sample backward pass
-    d_grid = similar(grid)
+    d_grid = _new(grid)
     fill!(d_grid, zero(T))
 
     pm = padding_mode === :zeros ? ZerosPadding() : BorderPadding()
@@ -592,7 +619,7 @@ function _permute_grid_to_velocity!(
 ) where T
     _, X, Y, Z, N = size(grid)
 
-    AK.foreachindex(v) do idx
+    _each(v) do idx
         i, j, k, d, n = _linear_to_cartesian_5d_syn(idx, X, Y, Z, 3)
         @inbounds v[idx] = grid[d, i, j, k, n]
     end
@@ -636,7 +663,7 @@ function _∇diffeomorphic_transform!(
         # d_v1 += warp_grad(d_result)
         # d_v2 += warp_v2_grad(d_result, v1)
 
-        d_prev = similar(prev_result)
+        d_prev = _new(prev_result)
         fill!(d_prev, zero(T))
 
         _∇composition_transform!(d_prev, d_current, prev_result, prev_result;
@@ -666,8 +693,8 @@ function _∇composition_transform!(
     d_v .+= d_output
 
     # d_v1 and d_v2 from warp(v1, v2)
-    d_v1_warp = similar(v1)
-    d_v2_warp = similar(v2)
+    d_v1_warp = _new(v1)
+    d_v2_warp = _new(v2)
     fill!(d_v1_warp, zero(T))
     fill!(d_v2_warp, zero(T))
 
@@ -694,13 +721,13 @@ function _∇warp_displacement!(
 
     # Create grid from v2
     id_grid = _create_identity_grid_3d((X, Y, Z), v1)
-    v2_perm = similar(v2, 3, X, Y, Z, N)
+    v2_perm = _new(v2, 3, X, Y, Z, N)
     _permute_velocity_to_grid!(v2_perm, v2)
-    grid = similar(v2, 3, X, Y, Z, N)
+    grid = _new(v2, 3, X, Y, Z, N)
     _add_displacement_to_grid!(grid, id_grid, v2_perm)
 
     # Gradient w.r.t. v1 (input to grid_sample)
-    d_v1_raw = similar(v1)
+    d_v1_raw = _new(v1)
     fill!(d_v1_raw, zero(T))
 
     pm = padding_mode === :zeros ? ZerosPadding() : BorderPadding()
@@ -709,7 +736,7 @@ function _∇warp_displacement!(
     d_v1 .= d_v1_raw
 
     # Gradient w.r.t. grid, then propagate to v2
-    d_grid = similar(grid)
+    d_grid = _new(grid)
     fill!(d_grid, zero(T))
     _∇grid_sample_grid_3d!(d_grid, d_output, v1, grid, pm, ac)
 
@@ -719,140 +746,30 @@ function _∇warp_displacement!(
     return nothing
 end
 
-# ============================================================================
-# Mooncake rrule!! Definitions
-# ============================================================================
-
-# Mark as primitives
-@is_primitive MinimalCtx Tuple{typeof(spatial_transform), AbstractArray{<:Any,5}, AbstractArray{<:Any,5}}
-@is_primitive MinimalCtx Tuple{typeof(diffeomorphic_transform), AbstractArray{<:Any,5}}
-@is_primitive MinimalCtx Tuple{typeof(composition_transform), AbstractArray{<:Any,5}, AbstractArray{<:Any,5}}
-@is_primitive MinimalCtx Tuple{typeof(linear_elasticity), AbstractArray{<:Any,5}}
-
-# rrule!! for spatial_transform
-function Mooncake.rrule!!(
-    ::CoDual{typeof(spatial_transform)},
-    x::CoDual{A1, F1},
-    v::CoDual{A2, F2};
-    align_corners::Bool=true,
-    padding_mode::Symbol=:border
-) where {A1<:AbstractArray{<:Any,5}, F1, A2<:AbstractArray{<:Any,5}, F2}
-    x_primal = x.x
-    x_fdata = x.dx
-    v_primal = v.x
-    v_fdata = v.dx
-
-    output = spatial_transform(x_primal, v_primal; align_corners=align_corners, padding_mode=padding_mode)
-    output_fdata = similar(output)
-    fill!(output_fdata, zero(eltype(output)))
-
-    function spatial_transform_pullback(_rdata)
-        # Gradient w.r.t. x (input image)
-        pm = padding_mode === :zeros ? ZerosPadding() : BorderPadding()
-        ac = Val(align_corners)
-
-        X, Y, Z, C, N = size(x_primal)
-        id_grid = _create_identity_grid_3d((X, Y, Z), v_primal)
-        v_perm = similar(v_primal, 3, X, Y, Z, N)
-        _permute_velocity_to_grid!(v_perm, v_primal)
-        grid = similar(v_primal, 3, X, Y, Z, N)
-        _add_displacement_to_grid!(grid, id_grid, v_perm)
-
-        _∇grid_sample_input_3d!(x_fdata, output_fdata, grid, pm, ac)
-
-        # Gradient w.r.t. v
-        _∇spatial_transform_v!(v_fdata, output_fdata, x_primal, v_primal;
-                               align_corners=align_corners, padding_mode=padding_mode)
-
-        return NoRData(), NoRData(), NoRData()
+# Gradient for linear_elasticity: exact, the transpose of the central differences the energy is made of.
+# `_elastic_slope` is d(energy)/d(∂flow[c]/∂axis) at one voxel, zero on the boundary, where the energy has no term.
+@inline function _elastic_slope(flow::AbstractArray{T,5}, i::Int, j::Int, k::Int, n::Int, c::Int, axis::Int, mu::T, lam::T) where T
+    X, Y, Z = size(flow, 1), size(flow, 2), size(flow, 3)
+    if i < 2 || i > X - 1 || j < 2 || j > Y - 1 || k < 2 || k > Z - 1
+        return zero(T)
     end
-
-    return CoDual(output, output_fdata), spatial_transform_pullback
+    @inbounds begin
+        if c == axis
+            e1 = (flow[i+1, j, k, 1, n] - flow[i-1, j, k, 1, n]) / 2
+            e2 = (flow[i, j+1, k, 2, n] - flow[i, j-1, k, 2, n]) / 2
+            e3 = (flow[i, j, k+1, 3, n] - flow[i, j, k-1, 3, n]) / 2
+            trace = e1 + e2 + e3
+            e = c == 1 ? e1 : c == 2 ? e2 : e3
+            return 4 * mu * (2 * mu * e + lam * trace) + 2 * lam * (2 * mu + 3 * lam) * trace
+        end
+        a = axis == 1 ? flow[i+1, j, k, c, n] - flow[i-1, j, k, c, n] :
+            axis == 2 ? flow[i, j+1, k, c, n] - flow[i, j-1, k, c, n] : flow[i, j, k+1, c, n] - flow[i, j, k-1, c, n]
+        b = c == 1 ? flow[i+1, j, k, axis, n] - flow[i-1, j, k, axis, n] :
+            c == 2 ? flow[i, j+1, k, axis, n] - flow[i, j-1, k, axis, n] : flow[i, j, k+1, axis, n] - flow[i, j, k-1, axis, n]
+        return mu * mu * (a + b)
+    end
 end
 
-# rrule!! for diffeomorphic_transform
-function Mooncake.rrule!!(
-    ::CoDual{typeof(diffeomorphic_transform)},
-    v::CoDual{A, F};
-    time_steps::Int=7,
-    align_corners::Bool=true,
-    padding_mode::Symbol=:border
-) where {A<:AbstractArray{<:Any,5}, F}
-    v_primal = v.x
-    v_fdata = v.dx
-
-    output = diffeomorphic_transform(v_primal; time_steps=time_steps, align_corners=align_corners, padding_mode=padding_mode)
-    output_fdata = similar(output)
-    fill!(output_fdata, zero(eltype(output)))
-
-    function diffeomorphic_transform_pullback(_rdata)
-        _∇diffeomorphic_transform!(v_fdata, output_fdata, v_primal;
-                                    time_steps=time_steps, align_corners=align_corners, padding_mode=padding_mode)
-        return NoRData(), NoRData()
-    end
-
-    return CoDual(output, output_fdata), diffeomorphic_transform_pullback
-end
-
-# rrule!! for composition_transform
-function Mooncake.rrule!!(
-    ::CoDual{typeof(composition_transform)},
-    v1::CoDual{A1, F1},
-    v2::CoDual{A2, F2};
-    align_corners::Bool=true,
-    padding_mode::Symbol=:border
-) where {A1<:AbstractArray{<:Any,5}, F1, A2<:AbstractArray{<:Any,5}, F2}
-    v1_primal = v1.x
-    v1_fdata = v1.dx
-    v2_primal = v2.x
-    v2_fdata = v2.dx
-
-    output = composition_transform(v1_primal, v2_primal; align_corners=align_corners, padding_mode=padding_mode)
-    output_fdata = similar(output)
-    fill!(output_fdata, zero(eltype(output)))
-
-    function composition_transform_pullback(_rdata)
-        # result = v2 + warp(v1, v2)
-
-        # d_v2 from direct addition
-        v2_fdata .+= output_fdata
-
-        # d_v1 and d_v2 from warp
-        _∇warp_displacement!(v1_fdata, v2_fdata, output_fdata, v1_primal, v2_primal;
-                              align_corners=align_corners, padding_mode=padding_mode)
-
-        return NoRData(), NoRData(), NoRData()
-    end
-
-    return CoDual(output, output_fdata), composition_transform_pullback
-end
-
-# rrule!! for linear_elasticity
-function Mooncake.rrule!!(
-    ::CoDual{typeof(linear_elasticity)},
-    flow::CoDual{A, F};
-    mu::Real=2.0,
-    lam::Real=1.0
-) where {A<:AbstractArray{<:Any,5}, F}
-    flow_primal = flow.x
-    flow_fdata = flow.dx
-    T = eltype(flow_primal)
-
-    output = linear_elasticity(flow_primal; mu=T(mu), lam=T(lam))
-    output_fdata = similar(output)
-    fill!(output_fdata, zero(eltype(output)))
-
-    function linear_elasticity_pullback(_rdata)
-        # Gradient of linear elasticity is complex - use finite differences for now
-        # This is a placeholder - should be implemented properly for production use
-        _∇linear_elasticity!(flow_fdata, output_fdata, flow_primal, T(mu), T(lam))
-        return NoRData(), NoRData()
-    end
-
-    return CoDual(output, output_fdata), linear_elasticity_pullback
-end
-
-# Gradient for linear_elasticity (simplified version using numerical differentiation concept)
 function _∇linear_elasticity!(
     d_flow::AbstractArray{T,5},
     d_output::AbstractArray{T,1},
@@ -861,40 +778,14 @@ function _∇linear_elasticity!(
     lam::T
 ) where T
     X, Y, Z, D, N = size(flow)
-    n_elements = T(X * Y * Z * N)
+    scale = _total(d_output) / T(X * Y * Z * N)
 
-    # Extract scalar gradient
-    d_out_scalar = AK.reduce(+, d_output; init=zero(T))
-    scale = d_out_scalar / n_elements
-
-    AK.foreachindex(d_flow) do idx
-        i, j, k, d, n = _linear_to_cartesian_5d_syn(idx, X, Y, Z, D)
-
-        # Skip boundary
-        if i < 2 || i > X-1 || j < 2 || j > Y-1 || k < 2 || k > Z-1
-            return nothing
-        end
-
-        # Compute gradient via chain rule through strain/stress tensors
-        # This is a simplified approximation
-        @inbounds begin
-            # Get neighboring values for finite difference
-            if d == 1  # u component
-                grad = (flow[i+1, j, k, 1, n] + flow[i-1, j, k, 1, n] - 2*flow[i, j, k, 1, n]) * 2 * (2*mu + lam) +
-                       (flow[i, j+1, k, 1, n] + flow[i, j-1, k, 1, n] - 2*flow[i, j, k, 1, n]) * mu +
-                       (flow[i, j, k+1, 1, n] + flow[i, j, k-1, 1, n] - 2*flow[i, j, k, 1, n]) * mu
-            elseif d == 2  # v component
-                grad = (flow[i, j+1, k, 2, n] + flow[i, j-1, k, 2, n] - 2*flow[i, j, k, 2, n]) * 2 * (2*mu + lam) +
-                       (flow[i+1, j, k, 2, n] + flow[i-1, j, k, 2, n] - 2*flow[i, j, k, 2, n]) * mu +
-                       (flow[i, j, k+1, 2, n] + flow[i, j, k-1, 2, n] - 2*flow[i, j, k, 2, n]) * mu
-            else  # w component
-                grad = (flow[i, j, k+1, 3, n] + flow[i, j, k-1, 3, n] - 2*flow[i, j, k, 3, n]) * 2 * (2*mu + lam) +
-                       (flow[i+1, j, k, 3, n] + flow[i-1, j, k, 3, n] - 2*flow[i, j, k, 3, n]) * mu +
-                       (flow[i, j+1, k, 3, n] + flow[i, j-1, k, 3, n] - 2*flow[i, j, k, 3, n]) * mu
-            end
-
-            d_flow[idx] += scale * grad
-        end
+    _each(d_flow) do idx
+        i, j, k, c, n = _linear_to_cartesian_5d_syn(idx, X, Y, Z, D)
+        g = _elastic_slope(flow, i - 1, j, k, n, c, 1, mu, lam) - _elastic_slope(flow, i + 1, j, k, n, c, 1, mu, lam) +
+            _elastic_slope(flow, i, j - 1, k, n, c, 2, mu, lam) - _elastic_slope(flow, i, j + 1, k, n, c, 2, mu, lam) +
+            _elastic_slope(flow, i, j, k - 1, n, c, 3, mu, lam) - _elastic_slope(flow, i, j, k + 1, n, c, 3, mu, lam)
+        @inbounds d_flow[idx] += scale * g / 2
     end
 
     return nothing
@@ -1040,10 +931,10 @@ function _init_velocity_fields!(
     # Initialize on CPU then transfer
     v_cpu = zeros(T, X, Y, Z, 3, N)
 
-    reg.v_xy = similar(reference, X, Y, Z, 3, N)
+    reg.v_xy = _new(reference, X, Y, Z, 3, N)
     copyto!(reg.v_xy, v_cpu)
 
-    reg.v_yx = similar(reference, X, Y, Z, 3, N)
+    reg.v_yx = _new(reference, X, Y, Z, 3, N)
     copyto!(reg.v_yx, v_cpu)
 
     return nothing
@@ -1119,7 +1010,7 @@ function fit!(
     reg::SyNRegistration{T},
     moving::AbstractArray{T,5},
     static::AbstractArray{T,5};
-    loss_fn::Function=mse_loss
+    loss_fn=mse_loss
 ) where T
     X_s, Y_s, Z_s, C, N = size(static)
     static_shape = (X_s, Y_s, Z_s)
@@ -1162,47 +1053,18 @@ function fit!(
         adam_yx = _init_adam(v_yx)
 
         # Gradient buffers
-        d_v_xy = similar(v_xy)
-        d_v_yx = similar(v_yx)
+        d_v_xy = _new(v_xy)
+        d_v_yx = _new(v_yx)
 
         # Optimization loop
         for iter in 1:iters
-            fill!(d_v_xy, zero(T))
-            fill!(d_v_yx, zero(T))
-
-            # Apply flow smoothing
-            v_xy_smooth = reg.sigma_flow > zero(T) ? gauss_smoothing(v_xy, reg.sigma_flow) : v_xy
-            v_yx_smooth = reg.sigma_flow > zero(T) ? gauss_smoothing(v_yx, reg.sigma_flow) : v_yx
-
-            # Forward pass
-            images, flows = apply_flows(reg, x_small, y_small, v_xy_smooth, v_yx_smooth)
-
-            # Compute losses
-            dissim_1 = loss_fn(x_small, images[:yx_full])
-            dissim_2 = loss_fn(y_small, images[:xy_full])
-            dissim_3 = loss_fn(images[:yx_half], images[:xy_half])
-            dissim_arr = dissim_1 .+ dissim_2 .+ dissim_3
-
-            # Regularization
-            reg_xy = linear_elasticity(flows[:xy_full])
-            reg_yx = linear_elasticity(flows[:yx_full])
-            reg_arr = reg_xy .+ reg_yx
-
-            # Total loss
-            loss_arr = dissim_arr .+ reg.lambda_ .* reg_arr
-            loss_val = AK.reduce(+, loss_arr; init=zero(T))
+            dissim_val, reg_val = _syn_loss_and_gradients!(d_v_xy, d_v_yx, x_small, y_small, v_xy, v_yx, reg, loss_fn)
+            loss_val = dissim_val + reg.lambda_ * reg_val
             push!(reg.loss_history, loss_val)
 
             if reg.verbose && (iter % 10 == 0 || iter == 1 || iter == iters)
-                dissim_val = AK.reduce(+, dissim_arr; init=zero(T))
-                reg_val = AK.reduce(+, reg_arr; init=zero(T))
                 println("  Iter $iter/$iters: loss=$(round(loss_val, digits=6)), dissim=$(round(dissim_val, digits=6)), reg=$(round(reg_val, digits=6))")
             end
-
-            # Backward pass - compute gradients via finite differences for now
-            # This is a simplified approach; full AD would require more complex rrule!! chains
-            _compute_syn_gradients!(d_v_xy, d_v_yx, x_small, y_small, v_xy_smooth, v_yx_smooth,
-                                     reg, loss_fn)
 
             # Adam update
             _adam_step!(v_xy, d_v_xy, adam_xy, lr)
@@ -1239,7 +1101,7 @@ function _resample_velocity(
     end
 
     # Treat D as channels for resampling
-    result = similar(reference, X_t, Y_t, Z_t, D, N)
+    result = _new(reference, X_t, Y_t, Z_t, D, N)
 
     # Use grid_sample to resample
     theta_cpu = zeros(T, 3, 4, N)
@@ -1248,7 +1110,7 @@ function _resample_velocity(
         theta_cpu[2, 2, n] = one(T)
         theta_cpu[3, 3, n] = one(T)
     end
-    theta = similar(reference, 3, 4, N)
+    theta = _new(reference, 3, 4, N)
     copyto!(theta, theta_cpu)
 
     grid = affine_grid(theta, target_shape; align_corners=true)
@@ -1258,12 +1120,12 @@ function _resample_velocity(
 end
 
 """
-    _compute_syn_gradients!(d_v_xy, d_v_yx, x, y, v_xy, v_yx, reg, loss_fn)
+    _syn_loss_and_gradients!(d_v_xy, d_v_yx, x, y, v_xy, v_yx, reg, loss_fn) -> (dissimilarity, regularization)
 
-Compute gradients for SyN velocity fields using numerical approximation.
-This is a simplified version - full AD through apply_flows is complex.
+The loss `fit!` minimizes and its exact gradient with respect to the velocity fields before smoothing, from one forward pass:
+back through the warps, the composition of the half flows, scaling and squaring, and the flow smoothing, for any loss, with all three image terms (both full warps and the meeting in the middle).
 """
-function _compute_syn_gradients!(
+function _syn_loss_and_gradients!(
     d_v_xy::AbstractArray{T,5},
     d_v_yx::AbstractArray{T,5},
     x::AbstractArray{T,5},
@@ -1271,65 +1133,69 @@ function _compute_syn_gradients!(
     v_xy::AbstractArray{T,5},
     v_yx::AbstractArray{T,5},
     reg::SyNRegistration{T},
-    loss_fn::Function
+    loss_fn
 ) where T
-    # Compute current loss
-    images, flows = apply_flows(reg, x, y, v_xy, v_yx)
+    N = size(x, 5)
+    kw = (; align_corners=reg.align_corners, padding_mode=reg.padding_mode)
+    smooth = reg.sigma_flow > zero(T)
+    a = smooth ? gauss_smoothing(v_xy, reg.sigma_flow) : v_xy
+    b = smooth ? gauss_smoothing(v_yx, reg.sigma_flow) : v_yx
 
-    # Extract arrays from Dict BEFORE closures (GPU kernels require bits types)
-    yx_full_img = images[:yx_full]
-    xy_full_img = images[:xy_full]
-    yx_full_flow = flows[:yx_full]
-    xy_full_flow = flows[:xy_full]
+    # Forward: the half flows and their inverses together, then the full flows
+    v_all = cat(a, b, -a, -b; dims=5)
+    half = diffeomorphic_transform(v_all; time_steps=reg.time_steps, kw...)
+    part(m) = half[:, :, :, :, (m - 1) * N + 1:m * N]
+    xy_h, yx_h, xy_inv, yx_inv = part(1), part(2), part(3), part(4)
+    flow_xy = composition_transform(xy_h, yx_inv; kw...)
+    flow_yx = composition_transform(yx_h, xy_inv; kw...)
+    y_on_x = spatial_transform(y, flow_yx; kw...)
+    x_on_y = spatial_transform(x, flow_xy; kw...)
+    x_mid = spatial_transform(x, xy_h; kw...)
+    y_mid = spatial_transform(y, yx_h; kw...)
 
-    # Get config values as locals (bits types)
-    align_corners = reg.align_corners
-    padding_mode = reg.padding_mode
-    lambda_ = reg.lambda_
+    # the loss of (p, q) and its gradients with respect to both
+    function both(p, q)
+        d_p, d_q = _new(p), _new(q)
+        fill!(d_p, zero(T)); fill!(d_q, zero(T))
+        value = _pull!(loss_fn, d_p, d_q, p, q)
+        return value, d_p, d_q
+    end
+    l1, _, d_y_on_x = both(x, y_on_x)
+    l2, _, d_x_on_y = both(y, x_on_y)
+    l3, d_y_mid, d_x_mid = both(y_mid, x_mid)
+    r = _total(linear_elasticity(flow_xy)) + _total(linear_elasticity(flow_yx))
 
-    # Gradient w.r.t. moved images -> velocity fields
-    # Simplified: gradient of mse_loss w.r.t. first argument
-    # Then propagate through spatial_transform
-
-    X, Y, Z, D, N = size(v_xy)
-    n_elements = T(length(x))
-    scale = T(2) / n_elements
-
-    # d_loss/d_images[:yx_full] = 2*(x - yx_full)/n  (for mse_loss(x, yx_full))
-    d_yx_full = similar(yx_full_img)
-    AK.foreachindex(d_yx_full) do idx
-        @inbounds d_yx_full[idx] = -scale * (x[idx] - yx_full_img[idx])
+    # Backward, to the flows
+    d_flow_xy, d_flow_yx, g_xy, g_yx = (_new(v_xy) for _ in 1:4)
+    _∇spatial_transform_v!(d_flow_yx, d_y_on_x, y, flow_yx; kw...)
+    _∇spatial_transform_v!(d_flow_xy, d_x_on_y, x, flow_xy; kw...)
+    _∇spatial_transform_v!(g_xy, d_x_mid, x, xy_h; kw...)
+    _∇spatial_transform_v!(g_yx, d_y_mid, y, yx_h; kw...)
+    if reg.lambda_ != zero(T)
+        lambda_arr = _new(x, 1)
+        fill!(lambda_arr, reg.lambda_)
+        _∇linear_elasticity!(d_flow_xy, lambda_arr, flow_xy, T(2), T(1))
+        _∇linear_elasticity!(d_flow_yx, lambda_arr, flow_yx, T(2), T(1))
     end
 
-    # d_loss/d_images[:xy_full] = 2*(y - xy_full)/n
-    d_xy_full = similar(xy_full_img)
-    AK.foreachindex(d_xy_full) do idx
-        @inbounds d_xy_full[idx] = -scale * (y[idx] - xy_full_img[idx])
-    end
+    # ... to the half flows: full = second + first∘second
+    d_first, d_second = _new(v_xy), _new(v_xy)
+    _∇warp_displacement!(d_first, d_second, d_flow_xy, xy_h, yx_inv; kw...)
+    g_xy .+= d_first
+    g_yx_inv = d_second .+ d_flow_xy
+    _∇warp_displacement!(d_first, d_second, d_flow_yx, yx_h, xy_inv; kw...)
+    g_yx .+= d_first
+    g_xy_inv = d_second .+ d_flow_yx
 
-    # Propagate through spatial_transform to get d_v
-    # This is an approximation - full gradient is more complex
-    _∇spatial_transform_v!(d_v_yx, d_yx_full, y, yx_full_flow;
-                           align_corners=align_corners, padding_mode=padding_mode)
-    _∇spatial_transform_v!(d_v_xy, d_xy_full, x, xy_full_flow;
-                           align_corners=align_corners, padding_mode=padding_mode)
+    # ... to the velocities, before their smoothing
+    d_all = _new(v_all)
+    _∇diffeomorphic_transform!(d_all, cat(g_xy, g_yx, g_xy_inv, g_yx_inv; dims=5), v_all; time_steps=reg.time_steps, kw...)
+    dpart(m) = d_all[:, :, :, :, (m - 1) * N + 1:m * N]
+    d_a, d_b = dpart(1) .- dpart(3), dpart(2) .- dpart(4)
+    d_v_xy .= smooth ? _∇gauss_smoothing(d_a, reg.sigma_flow) : d_a
+    d_v_yx .= smooth ? _∇gauss_smoothing(d_b, reg.sigma_flow) : d_b
 
-    # Add regularization gradient
-    d_reg_xy = similar(v_xy)
-    d_reg_yx = similar(v_yx)
-    fill!(d_reg_xy, zero(T))
-    fill!(d_reg_yx, zero(T))
-
-    d_reg_out = similar(xy_full_flow, 1)
-    fill!(d_reg_out, one(T))
-
-    _∇linear_elasticity!(d_reg_xy, d_reg_out, xy_full_flow, T(2), T(1))
-    _∇linear_elasticity!(d_reg_yx, d_reg_out, yx_full_flow, T(2), T(1))
-
-    d_v_xy .+= lambda_ .* d_reg_xy
-    d_v_yx .+= lambda_ .* d_reg_yx
-
-    return nothing
+    return l1 + l2 + l3, r
 end
 
 # ============================================================================
@@ -1354,7 +1220,7 @@ function register(
     reg::SyNRegistration{T},
     moving::AbstractArray{T,5},
     static::AbstractArray{T,5};
-    loss_fn::Function=mse_loss,
+    loss_fn=mse_loss,
     reset_params::Bool=true,
     final_interpolation::Symbol=:bilinear
 ) where T
@@ -1389,12 +1255,12 @@ function transform(
 ) where T
     @assert reg.v_xy !== nothing "Must fit registration first"
 
-    v = direction === :forward ? reg.v_xy : reg.v_yx
-
-    # Compute diffeomorphic flow
-    flow = diffeomorphic_transform(v; time_steps=reg.time_steps,
-                                    align_corners=reg.align_corners,
-                                    padding_mode=reg.padding_mode)
+    # The full motion is the half flow one way and the inverse of the other half, as in `apply_flows`
+    v, w = direction === :forward ? (reg.v_xy, reg.v_yx) : (reg.v_yx, reg.v_xy)
+    kw = (; align_corners=reg.align_corners, padding_mode=reg.padding_mode)
+    first_half = diffeomorphic_transform(v; time_steps=reg.time_steps, kw...)
+    second_half = diffeomorphic_transform(-w; time_steps=reg.time_steps, kw...)
+    flow = composition_transform(first_half, second_half; kw...)
 
     return spatial_transform(image, flow; align_corners=reg.align_corners, padding_mode=reg.padding_mode, interpolation=interpolation)
 end

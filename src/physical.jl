@@ -1,5 +1,5 @@
 # Physical coordinate support for MedicalImageRegistration.jl
-# GPU-first architecture with AK.foreachindex + Mooncake rrule!!
+# One plain loop body per operation, on the CPU and the GPU (loops.jl)
 #
 # Handles anisotropic voxels (e.g., 3mm vs 0.5mm slice thickness in cardiac CT)
 # by working in physical (mm) coordinates instead of normalized [-1, 1] coordinates.
@@ -356,9 +356,9 @@ function _affine_grid_physical_2d(
     half_ey = extent_y / 2
     norm_scale = T(2) / max_extent
 
-    grid = similar(theta, 2, X_out, Y_out, N)
+    grid = _new(theta, 2, X_out, Y_out, N)
 
-    AK.foreachindex(grid) do idx
+    _each(grid) do idx
         coord, i, j, n = _linear_to_cartesian_4d_phys(idx, X_out, Y_out)
 
         # Generate physical coordinates centered at image center
@@ -414,9 +414,9 @@ function _affine_grid_physical_3d(
     half_ez = extent_z / 2
     norm_scale = T(2) / max_extent
 
-    grid = similar(theta, 3, X_out, Y_out, Z_out, N)
+    grid = _new(theta, 3, X_out, Y_out, Z_out, N)
 
-    AK.foreachindex(grid) do idx
+    _each(grid) do idx
         coord, i, j, k, n = _linear_to_cartesian_5d_phys(idx, X_out, Y_out, Z_out)
 
         # Generate physical coordinates centered at image center
@@ -471,183 +471,7 @@ end
     return coord, i, j, k, n
 end
 
-# ============================================================================
-# Backward Pass for Physical Affine Grid
-# ============================================================================
 
-function _∇affine_grid_physical_theta_2d!(
-    d_theta::AbstractArray{T,3},
-    d_grid::AbstractArray{T,4},
-    spacing::NTuple{2,T},
-    ::Val{AC}
-) where {T, AC}
-    _, X_out, Y_out, N = Base.size(d_grid)
-    sx, sy = spacing
-
-    extent_x = T(X_out - 1) * sx
-    extent_y = T(Y_out - 1) * sy
-    max_extent = max(max(extent_x, extent_y), one(T))
-
-    # Pre-compute for kernel
-    half_ex = extent_x / 2
-    half_ey = extent_y / 2
-    norm_scale = T(2) / max_extent
-
-    AK.foreachindex(d_grid) do idx
-        coord, i, j, n = _linear_to_cartesian_4d_phys(idx, X_out, Y_out)
-
-        d_val = @inbounds d_grid[idx]
-        if d_val == zero(T)
-            return nothing
-        end
-
-        if AC
-            phys_x = ((T(i) - one(T)) * sx - half_ex) * norm_scale
-            phys_y = ((T(j) - one(T)) * sy - half_ey) * norm_scale
-        else
-            phys_x = ((T(i) - T(0.5)) * sx - half_ex) * norm_scale
-            phys_y = ((T(j) - T(0.5)) * sy - half_ey) * norm_scale
-        end
-
-        Atomix.@atomic d_theta[coord, 1, n] += d_val * phys_x
-        Atomix.@atomic d_theta[coord, 2, n] += d_val * phys_y
-        Atomix.@atomic d_theta[coord, 3, n] += d_val
-
-        return nothing
-    end
-
-    return nothing
-end
-
-function _∇affine_grid_physical_theta_3d!(
-    d_theta::AbstractArray{T,3},
-    d_grid::AbstractArray{T,5},
-    spacing::NTuple{3,T},
-    ::Val{AC}
-) where {T, AC}
-    _, X_out, Y_out, Z_out, N = Base.size(d_grid)
-    sx, sy, sz = spacing
-
-    extent_x = T(X_out - 1) * sx
-    extent_y = T(Y_out - 1) * sy
-    extent_z = T(Z_out - 1) * sz
-    max_extent = max(max(extent_x, extent_y, extent_z), one(T))
-
-    # Pre-compute for kernel
-    half_ex = extent_x / 2
-    half_ey = extent_y / 2
-    half_ez = extent_z / 2
-    norm_scale = T(2) / max_extent
-
-    AK.foreachindex(d_grid) do idx
-        coord, i, j, k, n = _linear_to_cartesian_5d_phys(idx, X_out, Y_out, Z_out)
-
-        d_val = @inbounds d_grid[idx]
-        if d_val == zero(T)
-            return nothing
-        end
-
-        if AC
-            phys_x = ((T(i) - one(T)) * sx - half_ex) * norm_scale
-            phys_y = ((T(j) - one(T)) * sy - half_ey) * norm_scale
-            phys_z = ((T(k) - one(T)) * sz - half_ez) * norm_scale
-        else
-            phys_x = ((T(i) - T(0.5)) * sx - half_ex) * norm_scale
-            phys_y = ((T(j) - T(0.5)) * sy - half_ey) * norm_scale
-            phys_z = ((T(k) - T(0.5)) * sz - half_ez) * norm_scale
-        end
-
-        Atomix.@atomic d_theta[coord, 1, n] += d_val * phys_x
-        Atomix.@atomic d_theta[coord, 2, n] += d_val * phys_y
-        Atomix.@atomic d_theta[coord, 3, n] += d_val * phys_z
-        Atomix.@atomic d_theta[coord, 4, n] += d_val
-
-        return nothing
-    end
-
-    return nothing
-end
-
-# ============================================================================
-# Mooncake rrule!! for Physical Affine Grid
-# ============================================================================
-
-# We need a wrapper function that captures spacing for Mooncake primitives
-# Using a struct to hold the spacing as part of the function signature
-
-struct AffineGridPhysical2D{T}
-    spacing::NTuple{2, T}
-end
-
-struct AffineGridPhysical3D{T}
-    spacing::NTuple{3, T}
-end
-
-function (f::AffineGridPhysical2D{T})(theta::AbstractArray{T,3}, size::NTuple{2,Int}; align_corners::Bool=true) where T
-    return _affine_grid_physical_2d(theta, size, f.spacing, Val(align_corners))
-end
-
-function (f::AffineGridPhysical3D{T})(theta::AbstractArray{T,3}, size::NTuple{3,Int}; align_corners::Bool=true) where T
-    return _affine_grid_physical_3d(theta, size, f.spacing, Val(align_corners))
-end
-
-# Mark as primitives
-@is_primitive MinimalCtx Tuple{AffineGridPhysical2D, AbstractArray{<:Any,3}, NTuple{2,Int}}
-@is_primitive MinimalCtx Tuple{AffineGridPhysical3D, AbstractArray{<:Any,3}, NTuple{3,Int}}
-
-# 2D rrule!!
-function Mooncake.rrule!!(
-    func::CoDual{AffineGridPhysical2D{T}},
-    theta::CoDual{A, F},
-    size::CoDual{S, NoFData};
-    align_corners::Bool=true
-) where {T, A<:AbstractArray{T,3}, F, S<:NTuple{2,Int}}
-    func_primal = func.x
-    theta_primal = theta.x
-    theta_fdata = theta.dx
-    size_primal = size.x
-
-    ac = Val(align_corners)
-    spacing = func_primal.spacing
-
-    output = func_primal(theta_primal, size_primal; align_corners)
-    output_fdata = similar(output)
-    fill!(output_fdata, zero(eltype(output)))
-
-    function affine_grid_physical_2d_pullback(_rdata)
-        _∇affine_grid_physical_theta_2d!(theta_fdata, output_fdata, spacing, ac)
-        return NoRData(), NoRData(), NoRData()
-    end
-
-    return CoDual(output, output_fdata), affine_grid_physical_2d_pullback
-end
-
-# 3D rrule!!
-function Mooncake.rrule!!(
-    func::CoDual{AffineGridPhysical3D{T}},
-    theta::CoDual{A, F},
-    size::CoDual{S, NoFData};
-    align_corners::Bool=true
-) where {T, A<:AbstractArray{T,3}, F, S<:NTuple{3,Int}}
-    func_primal = func.x
-    theta_primal = theta.x
-    theta_fdata = theta.dx
-    size_primal = size.x
-
-    ac = Val(align_corners)
-    spacing = func_primal.spacing
-
-    output = func_primal(theta_primal, size_primal; align_corners)
-    output_fdata = similar(output)
-    fill!(output_fdata, zero(eltype(output)))
-
-    function affine_grid_physical_3d_pullback(_rdata)
-        _∇affine_grid_physical_theta_3d!(theta_fdata, output_fdata, spacing, ac)
-        return NoRData(), NoRData(), NoRData()
-    end
-
-    return CoDual(output, output_fdata), affine_grid_physical_3d_pullback
-end
 
 # ============================================================================
 # Resampling to Different Spacing
@@ -709,7 +533,7 @@ function _resample_3d(
     Z_out = max(1, round(Int, extent_z / target_sz) + 1)
 
     # Create identity affine (no transformation, just resampling)
-    theta = similar(img.data, 3, 4, N)
+    theta = _new(img.data, 3, 4, N)
     _fill_identity_affine_3d!(theta)
 
     # Generate grid that maps from target spacing to source spacing
@@ -776,9 +600,9 @@ function _create_resample_grid_3d(
     tgt_sp_x, tgt_sp_y, tgt_sp_z = target_spacing
     tgt_or_x, tgt_or_y, tgt_or_z = target_origin
 
-    grid = similar(input, 3, X_out, Y_out, Z_out, N)
+    grid = _new(input, 3, X_out, Y_out, Z_out, N)
 
-    AK.foreachindex(grid) do idx
+    _each(grid) do idx
         coord, i, j, k, n = _linear_to_cartesian_5d_phys(idx, X_out, Y_out, Z_out)
 
         # Physical position in target space
@@ -829,9 +653,9 @@ function _create_resample_grid_2d(
     tgt_sp_x, tgt_sp_y = target_spacing
     tgt_or_x, tgt_or_y = target_origin
 
-    grid = similar(input, 2, X_out, Y_out, N)
+    grid = _new(input, 2, X_out, Y_out, N)
 
-    AK.foreachindex(grid) do idx
+    _each(grid) do idx
         coord, i, j, n = _linear_to_cartesian_4d_phys(idx, X_out, Y_out)
 
         # Physical position in target space
@@ -870,13 +694,6 @@ function _fill_identity_affine_3d!(theta::AbstractArray{T,3}) where T
     copyto!(theta, theta_cpu)
     return nothing
 end
-
-# ============================================================================
-# Resample rrule!! (for gradients through resampling if needed)
-# ============================================================================
-
-# Resampling is just grid_sample under the hood, so gradients flow through grid_sample
-# No additional rrule!! needed - Mooncake will handle composition
 
 # ============================================================================
 # Convenience Functions

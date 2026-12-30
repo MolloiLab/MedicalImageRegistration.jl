@@ -1,17 +1,17 @@
 name = "MedicalImageRegistration"
 uuid = "8c7db820-1a42-4900-981b-afb566070d21"
-authors = ["Dale Black"]
 version = "0.1.2"
+authors = ["Dale Black"]
 
 [deps]
 AcceleratedKernels = "6a4ca0a5-0e36-4168-a932-d9be78d558f1"
 Atomix = "a9b6321e-bd34-4604-b9c9-b65b8de01458"
-Mooncake = "da2b9cff-9c12-43a0-ae48-6db2b0edb7d6"
+Enzyme = "7da242da-08ed-463a-9acd-ee780be4f1d9"
 
 [compat]
 AcceleratedKernels = "0.4, 0.5"
 Atomix = "1"
-Mooncake = "0.5"
+Enzyme = "0.13"
 julia = "1.10"
 
 [extras]

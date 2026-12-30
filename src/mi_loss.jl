@@ -1,6 +1,5 @@
-# GPU-accelerated Mutual Information loss with Mooncake AD support
+# GPU-accelerated Mutual Information loss
 # Uses differentiable histogram estimation
-# Dependencies imported by parent module: AK, Mooncake, CoDual, NoFData, NoRData, @is_primitive, MinimalCtx, Atomix
 
 # ============================================================================
 # Mutual Information Loss
@@ -178,7 +177,7 @@ function _compute_marginal_histogram!(
 ) where T
     fill!(hist, zero(T))
 
-    AK.foreachindex(img) do idx
+    _each(img) do idx
         val = @inbounds img[idx]
         bin_lo, bin_hi, weight_lo, weight_hi = _soft_bin(val, min_val, bin_width, num_bins)
 
@@ -202,7 +201,7 @@ function _compute_joint_histogram!(
 ) where T
     fill!(joint_hist, zero(T))
 
-    AK.foreachindex(moving) do idx
+    _each(moving) do idx
         m_val = @inbounds moving[idx]
         s_val = @inbounds static[idx]
 
@@ -236,7 +235,7 @@ end
 function _smooth_histogram_1d!(out::AbstractArray{T,1}, hist::AbstractArray{T,1}, sigma::T) where T
     if sigma < T(0.1)
         # No smoothing needed
-        AK.foreachindex(out) do i
+        _each(out) do i
             @inbounds out[i] = hist[i]
         end
         return nothing
@@ -245,7 +244,7 @@ function _smooth_histogram_1d!(out::AbstractArray{T,1}, hist::AbstractArray{T,1}
     n = length(hist)
     kernel_radius = min(ceil(Int, T(3) * sigma), n - 1)
 
-    AK.foreachindex(out) do i
+    _each(out) do i
         sum_val = zero(T)
         sum_weight = zero(T)
 
@@ -269,7 +268,7 @@ end
 # Apply 2D Gaussian smoothing to joint histogram
 function _smooth_histogram_2d!(out::AbstractArray{T,2}, hist::AbstractArray{T,2}, sigma::T) where T
     if sigma < T(0.1)
-        AK.foreachindex(out) do idx
+        _each(out) do idx
             @inbounds out[idx] = hist[idx]
         end
         return nothing
@@ -278,7 +277,7 @@ function _smooth_histogram_2d!(out::AbstractArray{T,2}, hist::AbstractArray{T,2}
     m, n = size(hist)
     kernel_radius = min(ceil(Int, T(3) * sigma), min(m, n) - 1)
 
-    AK.foreachindex(out) do idx
+    _each(out) do idx
         # Convert linear index to 2D
         idx_0 = idx - 1
         i = idx_0 % m + 1
@@ -318,9 +317,9 @@ end
 # Compute entropy from histogram: H = -Σ p log p
 function _compute_entropy(hist::AbstractArray{T}, total::T, eps::T) where T
     # Compute entropy element-wise
-    entropy_arr = similar(hist)
+    entropy_arr = _new(hist)
 
-    AK.foreachindex(entropy_arr) do idx
+    _each(entropy_arr) do idx
         count = @inbounds hist[idx]
         p = count / total
         # Handle p=0 case: 0*log(0) = 0
@@ -331,7 +330,7 @@ function _compute_entropy(hist::AbstractArray{T}, total::T, eps::T) where T
         end
     end
 
-    return AK.reduce(+, entropy_arr; init=zero(T))
+    return _total(entropy_arr)
 end
 
 # ============================================================================
@@ -365,9 +364,9 @@ function _mi_loss_impl(
     bin_width = range_val / T(num_bins)
 
     # Allocate histograms
-    joint_hist = similar(moving, num_bins, num_bins)
-    moving_hist = similar(moving, num_bins)
-    static_hist = similar(moving, num_bins)
+    joint_hist = _new(moving, num_bins, num_bins)
+    moving_hist = _new(moving, num_bins)
+    static_hist = _new(moving, num_bins)
 
     # Compute histograms
     _compute_marginal_histogram!(moving_hist, moving, min_val, bin_width, num_bins)
@@ -376,9 +375,9 @@ function _mi_loss_impl(
 
     # Optional smoothing (only if sigma > 0.5)
     if sigma > T(0.5)
-        moving_hist_smooth = similar(moving_hist)
-        static_hist_smooth = similar(static_hist)
-        joint_hist_smooth = similar(joint_hist)
+        moving_hist_smooth = _new(moving_hist)
+        static_hist_smooth = _new(static_hist)
+        joint_hist_smooth = _new(joint_hist)
 
         _smooth_histogram_1d!(moving_hist_smooth, moving_hist, sigma)
         _smooth_histogram_1d!(static_hist_smooth, static_hist, sigma)
@@ -390,9 +389,9 @@ function _mi_loss_impl(
     end
 
     # Total counts
-    joint_total = AK.reduce(+, joint_hist; init=zero(T))
-    moving_total = AK.reduce(+, moving_hist; init=zero(T))
-    static_total = AK.reduce(+, static_hist; init=zero(T))
+    joint_total = _total(joint_hist)
+    moving_total = _total(moving_hist)
+    static_total = _total(static_hist)
 
     # Compute entropies
     H_moving = _compute_entropy(moving_hist, moving_total, eps)
@@ -403,8 +402,7 @@ function _mi_loss_impl(
     mi = H_moving + H_static - H_joint
 
     # Return negative MI (we want to minimize loss, maximize MI)
-    result = similar(moving, 1)
-    fill!(result, -mi)
+    result = _boxed(-mi, moving)
     return result
 end
 
@@ -435,9 +433,9 @@ function _nmi_loss_impl(
     bin_width = range_val / T(num_bins)
 
     # Allocate histograms
-    joint_hist = similar(moving, num_bins, num_bins)
-    moving_hist = similar(moving, num_bins)
-    static_hist = similar(moving, num_bins)
+    joint_hist = _new(moving, num_bins, num_bins)
+    moving_hist = _new(moving, num_bins)
+    static_hist = _new(moving, num_bins)
 
     # Compute histograms
     _compute_marginal_histogram!(moving_hist, moving, min_val, bin_width, num_bins)
@@ -446,9 +444,9 @@ function _nmi_loss_impl(
 
     # Optional smoothing
     if sigma > T(0.5)
-        moving_hist_smooth = similar(moving_hist)
-        static_hist_smooth = similar(static_hist)
-        joint_hist_smooth = similar(joint_hist)
+        moving_hist_smooth = _new(moving_hist)
+        static_hist_smooth = _new(static_hist)
+        joint_hist_smooth = _new(joint_hist)
 
         _smooth_histogram_1d!(moving_hist_smooth, moving_hist, sigma)
         _smooth_histogram_1d!(static_hist_smooth, static_hist, sigma)
@@ -460,9 +458,9 @@ function _nmi_loss_impl(
     end
 
     # Total counts
-    joint_total = AK.reduce(+, joint_hist; init=zero(T))
-    moving_total = AK.reduce(+, moving_hist; init=zero(T))
-    static_total = AK.reduce(+, static_hist; init=zero(T))
+    joint_total = _total(joint_hist)
+    moving_total = _total(moving_hist)
+    static_total = _total(static_hist)
 
     # Compute entropies
     H_moving = _compute_entropy(moving_hist, moving_total, eps)
@@ -481,8 +479,7 @@ function _nmi_loss_impl(
     end
 
     # Return negative NMI
-    result = similar(moving, 1)
-    fill!(result, -nmi)
+    result = _boxed(-nmi, moving)
     return result
 end
 
@@ -494,6 +491,52 @@ end
 # 1. Soft bin assignment
 # 2. Histogram accumulation
 # 3. Entropy computation
+
+"""
+    _entropy_and_slope(hist, sigma) -> (H, slope)
+
+Entropy of the smoothed histogram, as the forward pass takes it, and its exact gradient with respect to the raw counts:
+back through the logarithm, the division by the total, and the smoothing (whose weights are normalized per output bin).
+"""
+function _entropy_and_slope(hist::AbstractArray{T}, sigma::T) where T
+    eps = T(1e-10)
+    smooth = sigma > T(0.5)
+    h = _new(hist)
+    if smooth
+        ndims(hist) == 1 ? _smooth_histogram_1d!(h, hist, sigma) : _smooth_histogram_2d!(h, hist, sigma)
+    else
+        copyto!(h, hist)
+    end
+    total = _total(h)
+    H = _compute_entropy(h, total, eps)
+
+    slope = _new(hist)
+    n1, n2 = size(hist, 1), size(hist, 2)
+    r1 = smooth ? min(ceil(Int, T(3) * sigma), min(n1, ndims(hist) == 1 ? n1 : n2) - 1) : 0
+    r2 = ndims(hist) == 1 ? 0 : r1
+    _each(slope) do idx
+        i, j = (idx - 1) % n1 + 1, (idx - 1) ÷ n1 + 1
+        acc = zero(T)
+        for b in max(1, j - r2):min(n2, j + r2), a in max(1, i - r1):min(n1, i + r1)
+            q = @inbounds h[(b - 1) * n1 + a] / total
+            g = ((q > eps ? -(log(q) + one(T)) : zero(T)) - H + one(T)) / total
+            if smooth
+                # weights of output bin (a, b), as the smoothing normalizes them
+                w1, w2 = zero(T), zero(T)
+                for c in max(1, a - r1):min(n1, a + r1)
+                    w1 += exp(-T(c - a)^2 / (2 * sigma^2))
+                end
+                for c in max(1, b - r2):min(n2, b + r2)
+                    w2 += exp(-T(c - b)^2 / (2 * sigma^2))
+                end
+                g *= exp(-(T(a - i)^2 + T(b - j)^2) / (2 * sigma^2)) / (w1 * w2)
+            end
+            acc += g
+        end
+        @inbounds slope[idx] = acc
+    end
+    return H, slope
+end
 
 function _∇mi_loss!(
     d_moving::AbstractArray{T},
@@ -513,53 +556,19 @@ function _∇mi_loss!(
 
     # Recompute histograms
     # Note: We avoid reassigning variables to prevent Core.Box issues with GPU closures
-    # For now, we skip smoothing in the backward pass gradient computation
-    # (The soft binning already provides smoothness)
 
-    moving_hist_final = similar(moving, num_bins)
-    static_hist_final = similar(moving, num_bins)
-    joint_hist_final = similar(moving, num_bins, num_bins)
+    moving_hist_final = _new(moving, num_bins)
+    static_hist_final = _new(moving, num_bins)
+    joint_hist_final = _new(moving, num_bins, num_bins)
 
     _compute_marginal_histogram!(moving_hist_final, moving, min_val, bin_width, num_bins)
     _compute_marginal_histogram!(static_hist_final, static, min_val, bin_width, num_bins)
     _compute_joint_histogram!(joint_hist_final, moving, static, min_val, bin_width, num_bins)
 
-    # Get totals
-    joint_total = AK.reduce(+, joint_hist_final; init=zero(T))
-    moving_total = AK.reduce(+, moving_hist_final; init=zero(T))
-    static_total = AK.reduce(+, static_hist_final; init=zero(T))
-
-    # Precompute d(H)/d(hist_i) = -(log(p_i) + 1) / total for each histogram
-    # These are the derivatives of entropy w.r.t. histogram bin counts
-    d_H_d_moving_hist = similar(moving_hist_final)
-    AK.foreachindex(d_H_d_moving_hist) do idx
-        p = @inbounds moving_hist_final[idx] / moving_total
-        if p > eps
-            @inbounds d_H_d_moving_hist[idx] = -(log(p) + one(T)) / moving_total
-        else
-            @inbounds d_H_d_moving_hist[idx] = zero(T)
-        end
-    end
-
-    d_H_d_static_hist = similar(static_hist_final)
-    AK.foreachindex(d_H_d_static_hist) do idx
-        p = @inbounds static_hist_final[idx] / static_total
-        if p > eps
-            @inbounds d_H_d_static_hist[idx] = -(log(p) + one(T)) / static_total
-        else
-            @inbounds d_H_d_static_hist[idx] = zero(T)
-        end
-    end
-
-    d_H_d_joint_hist = similar(joint_hist_final)
-    AK.foreachindex(d_H_d_joint_hist) do idx
-        p = @inbounds joint_hist_final[idx] / joint_total
-        if p > eps
-            @inbounds d_H_d_joint_hist[idx] = -(log(p) + one(T)) / joint_total
-        else
-            @inbounds d_H_d_joint_hist[idx] = zero(T)
-        end
-    end
+    # d(H)/d(count) for each histogram, through the smoothing the forward pass applies
+    _, d_H_d_moving_hist = _entropy_and_slope(moving_hist_final, sigma)
+    _, d_H_d_static_hist = _entropy_and_slope(static_hist_final, sigma)
+    _, d_H_d_joint_hist = _entropy_and_slope(joint_hist_final, sigma)
 
     # MI = H_moving + H_static - H_joint
     # d(MI)/d(pixel) = d(H_moving)/d(pixel) + d(H_static)/d(pixel) - d(H_joint)/d(pixel)
@@ -572,7 +581,7 @@ function _∇mi_loss!(
     inv_bin_width = one(T) / bin_width
 
     # Compute gradient for each pixel
-    AK.foreachindex(d_moving) do idx
+    _each(d_moving) do idx
         m_val = @inbounds moving[idx]
         s_val = @inbounds static[idx]
 
@@ -662,21 +671,17 @@ function _∇nmi_loss!(
     eps = T(1e-10)
 
     # Recompute histograms (avoid variable reassignment for GPU compatibility)
-    moving_hist_final = similar(moving, num_bins)
-    static_hist_final = similar(moving, num_bins)
-    joint_hist_final = similar(moving, num_bins, num_bins)
+    moving_hist_final = _new(moving, num_bins)
+    static_hist_final = _new(moving, num_bins)
+    joint_hist_final = _new(moving, num_bins, num_bins)
 
     _compute_marginal_histogram!(moving_hist_final, moving, min_val, bin_width, num_bins)
     _compute_marginal_histogram!(static_hist_final, static, min_val, bin_width, num_bins)
     _compute_joint_histogram!(joint_hist_final, moving, static, min_val, bin_width, num_bins)
 
-    joint_total = AK.reduce(+, joint_hist_final; init=zero(T))
-    moving_total = AK.reduce(+, moving_hist_final; init=zero(T))
-    static_total = AK.reduce(+, static_hist_final; init=zero(T))
-
-    H_moving = _compute_entropy(moving_hist_final, moving_total, eps)
-    H_static = _compute_entropy(static_hist_final, static_total, eps)
-    H_joint = _compute_entropy(joint_hist_final, joint_total, eps)
+    H_moving, slope_moving = _entropy_and_slope(moving_hist_final, sigma)
+    H_static, slope_static = _entropy_and_slope(static_hist_final, sigma)
+    H_joint, slope_joint = _entropy_and_slope(joint_hist_final, sigma)
 
     mi = H_moving + H_static - H_joint
     marginal_sum = H_moving + H_static
@@ -696,40 +701,14 @@ function _∇nmi_loss!(
     d_nmi_d_Hs = d_nmi_d_Hm
     d_nmi_d_Hj = -T(2) * inv_marg
 
-    d_H_d_moving_hist = similar(moving_hist_final)
-    AK.foreachindex(d_H_d_moving_hist) do idx
-        p = @inbounds moving_hist_final[idx] / moving_total
-        if p > eps
-            @inbounds d_H_d_moving_hist[idx] = d_nmi_d_Hm * (-(log(p) + one(T)) / moving_total)
-        else
-            @inbounds d_H_d_moving_hist[idx] = zero(T)
-        end
-    end
-
-    d_H_d_static_hist = similar(static_hist_final)
-    AK.foreachindex(d_H_d_static_hist) do idx
-        p = @inbounds static_hist_final[idx] / static_total
-        if p > eps
-            @inbounds d_H_d_static_hist[idx] = d_nmi_d_Hs * (-(log(p) + one(T)) / static_total)
-        else
-            @inbounds d_H_d_static_hist[idx] = zero(T)
-        end
-    end
-
-    d_H_d_joint_hist = similar(joint_hist_final)
-    AK.foreachindex(d_H_d_joint_hist) do idx
-        p = @inbounds joint_hist_final[idx] / joint_total
-        if p > eps
-            @inbounds d_H_d_joint_hist[idx] = d_nmi_d_Hj * (-(log(p) + one(T)) / joint_total)
-        else
-            @inbounds d_H_d_joint_hist[idx] = zero(T)
-        end
-    end
+    d_H_d_moving_hist = d_nmi_d_Hm .* slope_moving
+    d_H_d_static_hist = d_nmi_d_Hs .* slope_static
+    d_H_d_joint_hist = d_nmi_d_Hj .* slope_joint
 
     scale = -d_output  # Negative because loss = -NMI
     inv_bin_width = one(T) / bin_width
 
-    AK.foreachindex(d_moving) do idx
+    _each(d_moving) do idx
         m_val = @inbounds moving[idx]
         s_val = @inbounds static[idx]
 
@@ -788,105 +767,3 @@ function _∇nmi_loss!(
 end
 
 # Note: _extract_scalar is defined in metrics.jl and reused here
-
-# ============================================================================
-# Mooncake rrule!! definitions
-# ============================================================================
-
-@is_primitive MinimalCtx Tuple{typeof(mi_loss), AbstractArray, AbstractArray}
-
-function Mooncake.rrule!!(
-    ::CoDual{typeof(mi_loss)},
-    moving::CoDual{M, FM},
-    static::CoDual{S, FS};
-    num_bins::Int=64,
-    sigma::Real=1.0,
-    intensity_range::Union{Nothing, Tuple{<:Real, <:Real}}=nothing
-) where {M<:AbstractArray, FM, S<:AbstractArray, FS}
-    moving_primal = moving.x
-    static_primal = static.x
-    moving_fdata = moving.dx
-    static_fdata = static.dx
-    T = eltype(moving_primal)
-
-    sigma_T = T(sigma)
-
-    # Determine intensity range
-    if intensity_range === nothing
-        m_min, m_max = _get_minmax(moving_primal)
-        s_min, s_max = _get_minmax(static_primal)
-        min_val = min(m_min, s_min)
-        max_val = max(m_max, s_max)
-    else
-        min_val = T(intensity_range[1])
-        max_val = T(intensity_range[2])
-    end
-
-    range_val = max_val - min_val
-    eps = T(1e-10)
-    if range_val < eps
-        range_val = one(T)
-    end
-    bin_width = range_val / T(num_bins)
-
-    # Forward pass
-    output = _mi_loss_impl(moving_primal, static_primal, num_bins, sigma_T, intensity_range)
-    output_fdata = similar(output)
-    fill!(output_fdata, zero(T))
-
-    function mi_loss_pullback(_rdata)
-        _∇mi_loss!(moving_fdata, static_fdata, output_fdata,
-                   moving_primal, static_primal, num_bins, sigma_T, min_val, bin_width)
-        return NoRData(), NoRData(), NoRData()
-    end
-
-    return CoDual(output, output_fdata), mi_loss_pullback
-end
-
-@is_primitive MinimalCtx Tuple{typeof(nmi_loss), AbstractArray, AbstractArray}
-
-function Mooncake.rrule!!(
-    ::CoDual{typeof(nmi_loss)},
-    moving::CoDual{M, FM},
-    static::CoDual{S, FS};
-    num_bins::Int=64,
-    sigma::Real=1.0,
-    intensity_range::Union{Nothing, Tuple{<:Real, <:Real}}=nothing
-) where {M<:AbstractArray, FM, S<:AbstractArray, FS}
-    moving_primal = moving.x
-    static_primal = static.x
-    moving_fdata = moving.dx
-    static_fdata = static.dx
-    T = eltype(moving_primal)
-
-    sigma_T = T(sigma)
-
-    if intensity_range === nothing
-        m_min, m_max = _get_minmax(moving_primal)
-        s_min, s_max = _get_minmax(static_primal)
-        min_val = min(m_min, s_min)
-        max_val = max(m_max, s_max)
-    else
-        min_val = T(intensity_range[1])
-        max_val = T(intensity_range[2])
-    end
-
-    range_val = max_val - min_val
-    eps = T(1e-10)
-    if range_val < eps
-        range_val = one(T)
-    end
-    bin_width = range_val / T(num_bins)
-
-    output = _nmi_loss_impl(moving_primal, static_primal, num_bins, sigma_T, intensity_range)
-    output_fdata = similar(output)
-    fill!(output_fdata, zero(T))
-
-    function nmi_loss_pullback(_rdata)
-        _∇nmi_loss!(moving_fdata, static_fdata, output_fdata,
-                    moving_primal, static_primal, num_bins, sigma_T, min_val, bin_width)
-        return NoRData(), NoRData(), NoRData()
-    end
-
-    return CoDual(output, output_fdata), nmi_loss_pullback
-end

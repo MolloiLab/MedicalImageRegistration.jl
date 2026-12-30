@@ -1,5 +1,5 @@
 # Displacement field resampling for multi-resolution registration workflow
-# GPU-first architecture with AK.foreachindex + Mooncake rrule!!
+# One plain loop body per operation, on the CPU and the GPU (loops.jl)
 #
 # Key functions:
 # - resample_displacement: Upsample/downsample displacement field with value scaling
@@ -111,9 +111,9 @@ function _create_resample_grid_for_disp(
     X_out, Y_out, Z_out = target_size
     _, _, _, _, N = size(disp)
 
-    grid = similar(disp, 3, X_out, Y_out, Z_out, N)
+    grid = _new(disp, 3, X_out, Y_out, Z_out, N)
 
-    AK.foreachindex(grid) do idx
+    _each(grid) do idx
         d, i, j, k, n = _linear_to_cartesian_5d_resample(idx, X_out, Y_out, Z_out)
 
         # Normalized coordinate in [-1, 1]
@@ -140,9 +140,9 @@ function _create_resample_grid_for_disp_2d(
     X_out, Y_out = target_size
     _, _, _, N = size(disp)
 
-    grid = similar(disp, 2, X_out, Y_out, N)
+    grid = _new(disp, 2, X_out, Y_out, N)
 
-    AK.foreachindex(grid) do idx
+    _each(grid) do idx
         d, i, j, n = _linear_to_cartesian_4d_resample(idx, X_out, Y_out)
 
         x_norm = T(2) * (T(i) - one(T)) / T(max(X_out - 1, 1)) - one(T)
@@ -168,9 +168,9 @@ function _scale_displacement_values(
     scale_x::T, scale_y::T, scale_z::T
 ) where T
     X, Y, Z, D, N = size(disp)
-    output = similar(disp)
+    output = _new(disp)
 
-    AK.foreachindex(output) do idx
+    _each(output) do idx
         i, j, k, d, n = _linear_to_cartesian_5d_disp(idx, X, Y, Z, D)
 
         @inbounds val = disp[idx]
@@ -193,9 +193,9 @@ function _scale_displacement_values_2d(
     scale_x::T, scale_y::T
 ) where T
     X, Y, D, N = size(disp)
-    output = similar(disp)
+    output = _new(disp)
 
-    AK.foreachindex(output) do idx
+    _each(output) do idx
         i, j, d, n = _linear_to_cartesian_4d_disp(idx, X, Y, D)
 
         @inbounds val = disp[idx]
@@ -370,7 +370,7 @@ function upsample_affine_transform_physical(
     D_plus_1 = size(theta, 2)
     N = size(theta, 3)
 
-    output = similar(theta)
+    output = _new(theta)
 
     # Scale factors: new_spacing / old_spacing
     sx = T(new_spacing[1]) / T(old_spacing[1])
@@ -385,7 +385,7 @@ function upsample_affine_transform_physical(
     scales = (sx, sy, sz)
     inv_scales = (inv_sx, inv_sy, inv_sz)
 
-    AK.foreachindex(output) do idx
+    _each(output) do idx
         d, col, n = _linear_to_cartesian_3d_theta(idx, D, D_plus_1)
 
         @inbounds val = theta[idx]
@@ -411,7 +411,7 @@ function upsample_affine_transform_physical(
     D_plus_1 = size(theta, 2)
     N = size(theta, 3)
 
-    output = similar(theta)
+    output = _new(theta)
 
     sx = T(new_spacing[1]) / T(old_spacing[1])
     sy = T(new_spacing[2]) / T(old_spacing[2])
@@ -422,7 +422,7 @@ function upsample_affine_transform_physical(
     scales = (sx, sy)
     inv_scales = (inv_sx, inv_sy)
 
-    AK.foreachindex(output) do idx
+    _each(output) do idx
         d, col, n = _linear_to_cartesian_3d_theta(idx, D, D_plus_1)
 
         @inbounds val = theta[idx]
@@ -494,8 +494,8 @@ function invert_displacement(
     @assert D == 3 "Displacement field must have 3 channels"
 
     # Initialize with negative of input
-    inv_disp = similar(disp)
-    AK.foreachindex(inv_disp) do idx
+    inv_disp = _new(disp)
+    _each(inv_disp) do idx
         @inbounds inv_disp[idx] = -disp[idx]
     end
 
@@ -506,7 +506,7 @@ function invert_displacement(
         sampled = _sample_at_displaced(disp, inv_disp; align_corners=align_corners, padding_mode=padding_mode)
 
         # Update: ψ = -φ(id + ψ)
-        AK.foreachindex(inv_disp) do idx
+        _each(inv_disp) do idx
             @inbounds inv_disp[idx] = -sampled[idx]
         end
     end
@@ -525,15 +525,15 @@ function invert_displacement(
     X, Y, D, N = size(disp)
     @assert D == 2 "2D displacement field must have 2 channels"
 
-    inv_disp = similar(disp)
-    AK.foreachindex(inv_disp) do idx
+    inv_disp = _new(disp)
+    _each(inv_disp) do idx
         @inbounds inv_disp[idx] = -disp[idx]
     end
 
     for iter in 1:iterations
         sampled = _sample_at_displaced_2d(disp, inv_disp; align_corners=align_corners, padding_mode=padding_mode)
 
-        AK.foreachindex(inv_disp) do idx
+        _each(inv_disp) do idx
             @inbounds inv_disp[idx] = -sampled[idx]
         end
     end
@@ -580,14 +580,14 @@ offset_disp is (X, Y, Z, 3, N), output grid is (3, X, Y, Z, N).
 function _create_displaced_grid_3d(offset_disp::AbstractArray{T,5}) where T
     X, Y, Z, D, N = size(offset_disp)
 
-    grid = similar(offset_disp, 3, X, Y, Z, N)
+    grid = _new(offset_disp, 3, X, Y, Z, N)
 
     # Pre-compute normalization factors
     norm_x = T(2) / T(max(X - 1, 1))
     norm_y = T(2) / T(max(Y - 1, 1))
     norm_z = T(2) / T(max(Z - 1, 1))
 
-    AK.foreachindex(grid) do idx
+    _each(grid) do idx
         d, i, j, k, n = _linear_to_cartesian_5d_resample(idx, X, Y, Z)
 
         # Identity coordinate
@@ -609,12 +609,12 @@ end
 function _create_displaced_grid_2d(offset_disp::AbstractArray{T,4}) where T
     X, Y, D, N = size(offset_disp)
 
-    grid = similar(offset_disp, 2, X, Y, N)
+    grid = _new(offset_disp, 2, X, Y, N)
 
     norm_x = T(2) / T(max(X - 1, 1))
     norm_y = T(2) / T(max(Y - 1, 1))
 
-    AK.foreachindex(grid) do idx
+    _each(grid) do idx
         d, i, j, n = _linear_to_cartesian_4d_resample(idx, X, Y)
 
         if d == 1
@@ -627,266 +627,4 @@ function _create_displaced_grid_2d(offset_disp::AbstractArray{T,4}) where T
     end
 
     return grid
-end
-
-# ============================================================================
-# Backward Passes for Mooncake rrule!!
-# ============================================================================
-
-# Gradient for resample_displacement
-function _∇resample_displacement_3d!(
-    d_disp::AbstractArray{T,5},
-    d_output::AbstractArray{T,5},
-    scale_x::T, scale_y::T, scale_z::T,
-    grid::AbstractArray{T,5},
-    disp_shape::NTuple{5,Int};
-    padding_mode::Symbol=:border,
-    align_corners::Bool=true
-) where T
-    X_in, Y_in, Z_in, D, N = disp_shape
-    X_out, Y_out, Z_out = size(d_output, 1), size(d_output, 2), size(d_output, 3)
-
-    # Unscale the output gradient (reverse the scaling)
-    d_output_unscaled = similar(d_output)
-    AK.foreachindex(d_output_unscaled) do idx
-        i, j, k, d, n = _linear_to_cartesian_5d_disp(idx, X_out, Y_out, Z_out, D)
-
-        @inbounds val = d_output[idx]
-
-        if d == 1
-            @inbounds d_output_unscaled[idx] = val * scale_x
-        elseif d == 2
-            @inbounds d_output_unscaled[idx] = val * scale_y
-        else
-            @inbounds d_output_unscaled[idx] = val * scale_z
-        end
-    end
-
-    # Backprop through grid_sample
-    pm = padding_mode === :zeros ? ZerosPadding() : BorderPadding()
-    ac = Val(align_corners)
-    _∇grid_sample_input_3d!(d_disp, d_output_unscaled, grid, pm, ac)
-
-    return nothing
-end
-
-function _∇resample_displacement_2d!(
-    d_disp::AbstractArray{T,4},
-    d_output::AbstractArray{T,4},
-    scale_x::T, scale_y::T,
-    grid::AbstractArray{T,4},
-    disp_shape::NTuple{4,Int};
-    padding_mode::Symbol=:border,
-    align_corners::Bool=true
-) where T
-    X_in, Y_in, D, N = disp_shape
-    X_out, Y_out = size(d_output, 1), size(d_output, 2)
-
-    d_output_unscaled = similar(d_output)
-    AK.foreachindex(d_output_unscaled) do idx
-        i, j, d, n = _linear_to_cartesian_4d_disp(idx, X_out, Y_out, D)
-
-        @inbounds val = d_output[idx]
-
-        if d == 1
-            @inbounds d_output_unscaled[idx] = val * scale_x
-        else
-            @inbounds d_output_unscaled[idx] = val * scale_y
-        end
-    end
-
-    pm = padding_mode === :zeros ? ZerosPadding() : BorderPadding()
-    ac = Val(align_corners)
-    _∇grid_sample_input_2d!(d_disp, d_output_unscaled, grid, pm, ac)
-
-    return nothing
-end
-
-# Gradient for invert_displacement (simplified - unrolled iterations)
-function _∇invert_displacement_3d!(
-    d_disp::AbstractArray{T,5},
-    d_inv::AbstractArray{T,5},
-    disp::AbstractArray{T,5},
-    inv_disp::AbstractArray{T,5},
-    iterations::Int;
-    align_corners::Bool=true,
-    padding_mode::Symbol=:border
-) where T
-    # For fixed-point iteration: ψ_{n+1} = -φ(id + ψ_n)
-    # Gradient is complex due to unrolling
-    # Simplified: d_disp ≈ -d_inv (first-order approximation)
-    AK.foreachindex(d_disp) do idx
-        @inbounds d_disp[idx] += -d_inv[idx]
-    end
-
-    return nothing
-end
-
-# ============================================================================
-# Mooncake rrule!! Definitions
-# ============================================================================
-
-# Mark as primitives
-@is_primitive MinimalCtx Tuple{typeof(resample_displacement), AbstractArray{<:Any,5}, NTuple{3,Int}}
-@is_primitive MinimalCtx Tuple{typeof(resample_displacement), AbstractArray{<:Any,4}, NTuple{2,Int}}
-@is_primitive MinimalCtx Tuple{typeof(resample_velocity), AbstractArray{<:Any,5}, NTuple{3,Int}}
-@is_primitive MinimalCtx Tuple{typeof(resample_velocity), AbstractArray{<:Any,4}, NTuple{2,Int}}
-@is_primitive MinimalCtx Tuple{typeof(invert_displacement), AbstractArray{<:Any,5}}
-@is_primitive MinimalCtx Tuple{typeof(invert_displacement), AbstractArray{<:Any,4}}
-
-# rrule!! for resample_displacement 3D
-function Mooncake.rrule!!(
-    ::CoDual{typeof(resample_displacement)},
-    disp::CoDual{A, F},
-    target_size::CoDual{S, NoFData};
-    interpolation::Symbol=:bilinear
-) where {A<:AbstractArray{<:Any,5}, F, S<:NTuple{3,Int}}
-    disp_primal = disp.x
-    disp_fdata = disp.dx
-    target_size_primal = target_size.x
-
-    X_in, Y_in, Z_in, D, N = size(disp_primal)
-    X_out, Y_out, Z_out = target_size_primal
-    T = eltype(disp_primal)
-
-    # Compute scale factors
-    scale_x = T(X_out - 1) / T(max(X_in - 1, 1))
-    scale_y = T(Y_out - 1) / T(max(Y_in - 1, 1))
-    scale_z = T(Z_out - 1) / T(max(Z_in - 1, 1))
-
-    # Forward pass
-    grid = _create_resample_grid_for_disp(disp_primal, target_size_primal)
-    output = resample_displacement(disp_primal, target_size_primal; interpolation=interpolation)
-    output_fdata = similar(output)
-    fill!(output_fdata, zero(eltype(output)))
-
-    function resample_displacement_3d_pullback(_rdata)
-        _∇resample_displacement_3d!(
-            disp_fdata, output_fdata, scale_x, scale_y, scale_z, grid,
-            size(disp_primal); padding_mode=:border, align_corners=true
-        )
-        return NoRData(), NoRData(), NoRData()
-    end
-
-    return CoDual(output, output_fdata), resample_displacement_3d_pullback
-end
-
-# rrule!! for resample_displacement 2D
-function Mooncake.rrule!!(
-    ::CoDual{typeof(resample_displacement)},
-    disp::CoDual{A, F},
-    target_size::CoDual{S, NoFData};
-    interpolation::Symbol=:bilinear
-) where {A<:AbstractArray{<:Any,4}, F, S<:NTuple{2,Int}}
-    disp_primal = disp.x
-    disp_fdata = disp.dx
-    target_size_primal = target_size.x
-
-    X_in, Y_in, D, N = size(disp_primal)
-    X_out, Y_out = target_size_primal
-    T = eltype(disp_primal)
-
-    scale_x = T(X_out - 1) / T(max(X_in - 1, 1))
-    scale_y = T(Y_out - 1) / T(max(Y_in - 1, 1))
-
-    grid = _create_resample_grid_for_disp_2d(disp_primal, target_size_primal)
-    output = resample_displacement(disp_primal, target_size_primal; interpolation=interpolation)
-    output_fdata = similar(output)
-    fill!(output_fdata, zero(eltype(output)))
-
-    function resample_displacement_2d_pullback(_rdata)
-        _∇resample_displacement_2d!(
-            disp_fdata, output_fdata, scale_x, scale_y, grid,
-            size(disp_primal); padding_mode=:border, align_corners=true
-        )
-        return NoRData(), NoRData(), NoRData()
-    end
-
-    return CoDual(output, output_fdata), resample_displacement_2d_pullback
-end
-
-# rrule!! for resample_velocity (same as resample_displacement)
-function Mooncake.rrule!!(
-    ::CoDual{typeof(resample_velocity)},
-    v::CoDual{A, F},
-    target_size::CoDual{S, NoFData};
-    interpolation::Symbol=:bilinear
-) where {A<:AbstractArray{<:Any,5}, F, S<:NTuple{3,Int}}
-    # Delegate to resample_displacement
-    return Mooncake.rrule!!(
-        CoDual(resample_displacement, NoFData()),
-        v, target_size;
-        interpolation=interpolation
-    )
-end
-
-function Mooncake.rrule!!(
-    ::CoDual{typeof(resample_velocity)},
-    v::CoDual{A, F},
-    target_size::CoDual{S, NoFData};
-    interpolation::Symbol=:bilinear
-) where {A<:AbstractArray{<:Any,4}, F, S<:NTuple{2,Int}}
-    return Mooncake.rrule!!(
-        CoDual(resample_displacement, NoFData()),
-        v, target_size;
-        interpolation=interpolation
-    )
-end
-
-# rrule!! for invert_displacement 3D
-function Mooncake.rrule!!(
-    ::CoDual{typeof(invert_displacement)},
-    disp::CoDual{A, F};
-    iterations::Int=10,
-    tolerance::Real=1e-6,
-    align_corners::Bool=true,
-    padding_mode::Symbol=:border
-) where {A<:AbstractArray{<:Any,5}, F}
-    disp_primal = disp.x
-    disp_fdata = disp.dx
-    T = eltype(disp_primal)
-
-    output = invert_displacement(disp_primal; iterations=iterations,
-                                  tolerance=T(tolerance), align_corners=align_corners,
-                                  padding_mode=padding_mode)
-    output_fdata = similar(output)
-    fill!(output_fdata, zero(eltype(output)))
-
-    function invert_displacement_3d_pullback(_rdata)
-        _∇invert_displacement_3d!(disp_fdata, output_fdata, disp_primal, output, iterations;
-                                   align_corners=align_corners, padding_mode=padding_mode)
-        return NoRData(), NoRData()
-    end
-
-    return CoDual(output, output_fdata), invert_displacement_3d_pullback
-end
-
-# rrule!! for invert_displacement 2D
-function Mooncake.rrule!!(
-    ::CoDual{typeof(invert_displacement)},
-    disp::CoDual{A, F};
-    iterations::Int=10,
-    tolerance::Real=1e-6,
-    align_corners::Bool=true,
-    padding_mode::Symbol=:border
-) where {A<:AbstractArray{<:Any,4}, F}
-    disp_primal = disp.x
-    disp_fdata = disp.dx
-    T = eltype(disp_primal)
-
-    output = invert_displacement(disp_primal; iterations=iterations,
-                                  tolerance=T(tolerance), align_corners=align_corners,
-                                  padding_mode=padding_mode)
-    output_fdata = similar(output)
-    fill!(output_fdata, zero(eltype(output)))
-
-    function invert_displacement_2d_pullback(_rdata)
-        # Simplified gradient
-        AK.foreachindex(disp_fdata) do idx
-            @inbounds disp_fdata[idx] += -output_fdata[idx]
-        end
-        return NoRData(), NoRData()
-    end
-
-    return CoDual(output, output_fdata), invert_displacement_2d_pullback
 end

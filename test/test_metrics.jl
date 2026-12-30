@@ -1,12 +1,10 @@
-# Test metrics on GPU (Metal) with Mooncake AD
+# Test metrics on GPU (Metal)
 # Tests mse_loss, dice_loss, dice_score, ncc_loss
 
 using Test
 using MedicalImageRegistration
 using StableRNGs
 import AcceleratedKernels as AK
-import Mooncake
-import Mooncake: CoDual, NoFData, NoRData
 
 # Include test helpers for conditional GPU testing
 include("test_helpers.jl")
@@ -80,12 +78,12 @@ end
         # Create CoDuals
         pred_fdata = zeros(Float32, size(pred))
         target_fdata = zeros(Float32, size(target))
-        pred_codual = CoDual(pred, pred_fdata)
-        target_codual = CoDual(target, target_fdata)
+        pred_codual = Both(pred, pred_fdata)
+        target_codual = Both(target, target_fdata)
 
         # Forward pass via rrule!!
-        output_codual, pb = Mooncake.rrule!!(
-            CoDual(mse_loss, NoFData()),
+        output_codual, pb = with_way_back(
+            Both(mse_loss, nothing),
             pred_codual,
             target_codual
         )
@@ -94,7 +92,7 @@ end
         fill!(output_codual.dx, 1.0f0)
 
         # Backward pass
-        pb(NoRData())
+        pb()
 
         # Finite difference check
         f_pred = x -> mse_loss(x, target)
@@ -114,11 +112,11 @@ end
             pred_fdata = Metal.zeros(Float32, size(pred_mtl))
             target_fdata = Metal.zeros(Float32, size(target_mtl))
 
-            pred_codual = CoDual(pred_mtl, pred_fdata)
-            target_codual = CoDual(target_mtl, target_fdata)
+            pred_codual = Both(pred_mtl, pred_fdata)
+            target_codual = Both(target_mtl, target_fdata)
 
-            output_codual, pb = Mooncake.rrule!!(
-                CoDual(mse_loss, NoFData()),
+            output_codual, pb = with_way_back(
+                Both(mse_loss, nothing),
                 pred_codual,
                 target_codual
             )
@@ -127,7 +125,7 @@ end
             @test output_codual.dx isa MtlArray
 
             fill!(output_codual.dx, 1.0f0)
-            pb(NoRData())
+            pb()
 
             @test pred_fdata isa MtlArray
             # Check gradient is non-zero
@@ -204,14 +202,14 @@ end
         pred_fdata = zeros(Float32, size(pred))
         target_fdata = zeros(Float32, size(target))
 
-        output_codual, pb = Mooncake.rrule!!(
-            CoDual(dice_score, NoFData()),
-            CoDual(pred, pred_fdata),
-            CoDual(target, target_fdata)
+        output_codual, pb = with_way_back(
+            Both(dice_score, nothing),
+            Both(pred, pred_fdata),
+            Both(target, target_fdata)
         )
 
         fill!(output_codual.dx, 1.0f0)
-        pb(NoRData())
+        pb()
 
         # Finite difference check (use larger epsilon for this test)
         f_pred = x -> dice_score(x, target)
@@ -229,15 +227,15 @@ end
             pred_fdata = Metal.zeros(Float32, size(pred_mtl))
             target_fdata = Metal.zeros(Float32, size(target_mtl))
 
-            output_codual, pb = Mooncake.rrule!!(
-                CoDual(dice_score, NoFData()),
-                CoDual(pred_mtl, pred_fdata),
-                CoDual(target_mtl, target_fdata)
+            output_codual, pb = with_way_back(
+                Both(dice_score, nothing),
+                Both(pred_mtl, pred_fdata),
+                Both(target_mtl, target_fdata)
             )
 
             @test output_codual.x isa MtlArray
             fill!(output_codual.dx, 1.0f0)
-            pb(NoRData())
+            pb()
 
             @test pred_fdata isa MtlArray
             @test _get_scalar(abs.(Array(pred_fdata))) > 0
@@ -286,14 +284,14 @@ end
         pred_fdata = zeros(Float32, size(pred))
         target_fdata = zeros(Float32, size(target))
 
-        output_codual, pb = Mooncake.rrule!!(
-            CoDual(dice_loss, NoFData()),
-            CoDual(pred, pred_fdata),
-            CoDual(target, target_fdata)
+        output_codual, pb = with_way_back(
+            Both(dice_loss, nothing),
+            Both(pred, pred_fdata),
+            Both(target, target_fdata)
         )
 
         fill!(output_codual.dx, 1.0f0)
-        pb(NoRData())
+        pb()
 
         # Finite difference check (use larger epsilon for stability)
         f_pred = x -> dice_loss(x, target)
@@ -373,15 +371,15 @@ end
         pred_fdata = zeros(Float32, size(pred))
         target_fdata = zeros(Float32, size(target))
 
-        output_codual, pb = Mooncake.rrule!!(
-            CoDual(ncc_loss, NoFData()),
-            CoDual(pred, pred_fdata),
-            CoDual(target, target_fdata);
+        output_codual, pb = with_way_back(
+            Both(ncc_loss, nothing),
+            Both(pred, pred_fdata),
+            Both(target, target_fdata);
             kernel_size=3
         )
 
         fill!(output_codual.dx, 1.0f0)
-        pb(NoRData())
+        pb()
 
         # Check gradient is non-zero and finite
         @test all(isfinite.(pred_fdata))
@@ -404,16 +402,16 @@ end
             pred_fdata = Metal.zeros(Float32, size(pred_mtl))
             target_fdata = Metal.zeros(Float32, size(target_mtl))
 
-            output_codual, pb = Mooncake.rrule!!(
-                CoDual(ncc_loss, NoFData()),
-                CoDual(pred_mtl, pred_fdata),
-                CoDual(target_mtl, target_fdata);
+            output_codual, pb = with_way_back(
+                Both(ncc_loss, nothing),
+                Both(pred_mtl, pred_fdata),
+                Both(target_mtl, target_fdata);
                 kernel_size=3
             )
 
             @test output_codual.x isa MtlArray
             fill!(output_codual.dx, 1.0f0)
-            pb(NoRData())
+            pb()
 
             @test pred_fdata isa MtlArray
             # Check gradient is non-zero

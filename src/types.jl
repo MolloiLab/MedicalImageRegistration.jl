@@ -1,5 +1,5 @@
 # Common types for MedicalImageRegistration.jl
-# GPU-first architecture with Mooncake rrule!! for AD
+# 
 
 # ============================================================================
 # AffineRegistration Configuration and State

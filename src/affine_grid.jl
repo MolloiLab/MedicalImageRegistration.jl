@@ -1,6 +1,5 @@
-# GPU-accelerated affine_grid with Mooncake AD support
+# GPU-accelerated affine_grid
 # Uses AcceleratedKernels.jl for cross-platform GPU execution
-# Dependencies imported by parent module: AK, Mooncake, CoDual, NoFData, NoRData, @is_primitive, MinimalCtx
 
 # ============================================================================
 # Julia Array Convention: (dims, X, Y, [Z], N) - column-major
@@ -100,9 +99,9 @@ function _affine_grid_2d(
     N = Base.size(theta, 3)
 
     # Output grid: (2, X_out, Y_out, N)
-    grid = similar(theta, 2, X_out, Y_out, N)
+    grid = _new(theta, 2, X_out, Y_out, N)
 
-    AK.foreachindex(grid) do idx
+    _each(grid) do idx
         # Convert linear index to (coord, i, j, n)
         coord, i, j, n = _linear_to_cartesian_4d_affine(idx, X_out, Y_out)
 
@@ -138,9 +137,9 @@ function _affine_grid_3d(
     N = Base.size(theta, 3)
 
     # Output grid: (3, X_out, Y_out, Z_out, N)
-    grid = similar(theta, 3, X_out, Y_out, Z_out, N)
+    grid = _new(theta, 3, X_out, Y_out, Z_out, N)
 
-    AK.foreachindex(grid) do idx
+    _each(grid) do idx
         # Convert linear index to (coord, i, j, k, n)
         coord, i, j, k, n = _linear_to_cartesian_5d_affine(idx, X_out, Y_out, Z_out)
 
@@ -239,7 +238,8 @@ function _∇affine_grid_theta_2d!(
     # d_grid[1, i, j, n] contributes to theta[1, :, n]
     # d_grid[2, i, j, n] contributes to theta[2, :, n]
 
-    AK.foreachindex(d_grid) do idx
+    places = _places(d_theta)
+    _each(d_grid) do idx
         coord, i, j, n = _linear_to_cartesian_4d_affine(idx, X_out, Y_out)
 
         d_val = @inbounds d_grid[idx]
@@ -255,13 +255,14 @@ function _∇affine_grid_theta_2d!(
         # d_theta[coord, 2, n] += d_grid[coord, i, j, n] * y_base
         # d_theta[coord, 3, n] += d_grid[coord, i, j, n] * 1
 
-        Atomix.@atomic d_theta[coord, 1, n] += d_val * x_base
-        Atomix.@atomic d_theta[coord, 2, n] += d_val * y_base
-        Atomix.@atomic d_theta[coord, 3, n] += d_val
+        Atomix.@atomic places[coord, 1, n, idx%256+1] += d_val * x_base
+        Atomix.@atomic places[coord, 2, n, idx%256+1] += d_val * y_base
+        Atomix.@atomic places[coord, 3, n, idx%256+1] += d_val
 
         return nothing
     end
 
+    _add_places!(d_theta, places)
     return nothing
 end
 
@@ -272,7 +273,8 @@ function _∇affine_grid_theta_3d!(
 ) where {T, AC}
     _, X_out, Y_out, Z_out, N = Base.size(d_grid)
 
-    AK.foreachindex(d_grid) do idx
+    places = _places(d_theta)
+    _each(d_grid) do idx
         coord, i, j, k, n = _linear_to_cartesian_5d_affine(idx, X_out, Y_out, Z_out)
 
         d_val = @inbounds d_grid[idx]
@@ -282,76 +284,14 @@ function _∇affine_grid_theta_3d!(
 
         x_base, y_base, z_base = _generate_base_coord_3d(i, j, k, X_out, Y_out, Z_out, T, AC)
 
-        Atomix.@atomic d_theta[coord, 1, n] += d_val * x_base
-        Atomix.@atomic d_theta[coord, 2, n] += d_val * y_base
-        Atomix.@atomic d_theta[coord, 3, n] += d_val * z_base
-        Atomix.@atomic d_theta[coord, 4, n] += d_val
+        Atomix.@atomic places[coord, 1, n, idx%256+1] += d_val * x_base
+        Atomix.@atomic places[coord, 2, n, idx%256+1] += d_val * y_base
+        Atomix.@atomic places[coord, 3, n, idx%256+1] += d_val * z_base
+        Atomix.@atomic places[coord, 4, n, idx%256+1] += d_val
 
         return nothing
     end
 
+    _add_places!(d_theta, places)
     return nothing
-end
-
-# ============================================================================
-# Mooncake rrule!! Definitions
-# ============================================================================
-
-# Mark as primitives - need to handle all size tuple variants
-@is_primitive MinimalCtx Tuple{typeof(affine_grid), AbstractArray{<:Any,3}, NTuple{2,Int}}
-@is_primitive MinimalCtx Tuple{typeof(affine_grid), AbstractArray{<:Any,3}, NTuple{3,Int}}
-@is_primitive MinimalCtx Tuple{typeof(affine_grid), AbstractArray{<:Any,3}, NTuple{4,Int}}
-@is_primitive MinimalCtx Tuple{typeof(affine_grid), AbstractArray{<:Any,3}, NTuple{5,Int}}
-
-# 2D rrule!! (for NTuple{2} and NTuple{4} sizes)
-function Mooncake.rrule!!(
-    ::CoDual{typeof(affine_grid)},
-    theta::CoDual{A, F},
-    size::CoDual{S, NoFData};
-    align_corners::Bool=true
-) where {A<:AbstractArray{<:Any,3}, F, S<:Union{NTuple{2,Int}, NTuple{4,Int}}}
-    theta_primal = theta.x
-    theta_fdata = theta.dx
-    size_primal = size.x
-
-    ac = Val(align_corners)
-
-    # Determine actual output size
-    out_size = S <: NTuple{2,Int} ? size_primal : (size_primal[1], size_primal[2])
-
-    output = affine_grid(theta_primal, size_primal; align_corners)
-    output_fdata = similar(output)
-    fill!(output_fdata, zero(eltype(output)))
-
-    function affine_grid_2d_pullback(_rdata)
-        _∇affine_grid_theta_2d!(theta_fdata, output_fdata, ac)
-        return NoRData(), NoRData(), NoRData()
-    end
-
-    return CoDual(output, output_fdata), affine_grid_2d_pullback
-end
-
-# 3D rrule!! (for NTuple{3} and NTuple{5} sizes)
-function Mooncake.rrule!!(
-    ::CoDual{typeof(affine_grid)},
-    theta::CoDual{A, F},
-    size::CoDual{S, NoFData};
-    align_corners::Bool=true
-) where {A<:AbstractArray{<:Any,3}, F, S<:Union{NTuple{3,Int}, NTuple{5,Int}}}
-    theta_primal = theta.x
-    theta_fdata = theta.dx
-    size_primal = size.x
-
-    ac = Val(align_corners)
-
-    output = affine_grid(theta_primal, size_primal; align_corners)
-    output_fdata = similar(output)
-    fill!(output_fdata, zero(eltype(output)))
-
-    function affine_grid_3d_pullback(_rdata)
-        _∇affine_grid_theta_3d!(theta_fdata, output_fdata, ac)
-        return NoRData(), NoRData(), NoRData()
-    end
-
-    return CoDual(output, output_fdata), affine_grid_3d_pullback
 end
