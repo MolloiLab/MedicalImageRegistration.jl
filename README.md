@@ -9,7 +9,7 @@
 <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green.svg" alt="License: MIT"></a>
 </p>
 
-<img src="docs/assets/heart.gif" alt="Heart chambers and coronary arteries move from a CT scan with contrast onto a scan without contrast" width="940">
+<img src="docs/assets/two_scans.gif" alt="Heart chambers and coronary arteries move from a CT scan with contrast onto a scan without contrast" width="940">
 
 </div>
 
@@ -46,7 +46,7 @@ motion = register_anatomy(moving, static; moving_labels, static_labels)
 | | |
 | :---: | :---: |
 | <img src="docs/assets/labels.png" alt="Heart labels go from the moving scan to the static scan, which stays as it is" width="440"><br>One scan is measured | <img src="docs/assets/reserve.png" alt="Rest flow and stress flow are divided, with and without registration" width="440"><br>Two scans are compared |
-| <img src="docs/assets/values.png" alt="One plaque before and after its scan is moved" width="440"><br>What moving does to CT numbers | <img src="docs/assets/patients.png" alt="Coronary arteries of four simulated patients before and after registration" width="440"><br>Four patients, before and after |
+| <img src="docs/assets/values.png" alt="One plaque before and after its scan is moved" width="440"><br>What moving does to CT numbers | <img src="docs/assets/four_patients.png" alt="Coronary arteries of four simulated patients before and after registration" width="440"><br>Four patients, before and after |
 
 | I want to | Move | With |
 | :--- | :--- | :--- |
