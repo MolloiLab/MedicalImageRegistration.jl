@@ -367,30 +367,58 @@ function transform_points(reg::AnatomyRegistration, points::AbstractMatrix; dire
     return out
 end
 
-_warp(reg, a, args...) = _warp(Float32, reg, a, args...)
-function _warp(::Type{T}, reg::AnatomyRegistration, a::AbstractArray{E,3}, spacing, origin, to_size, to_spacing, to_origin, outside, nearest) where {T,E}
-    f = similar(a, T, size(reg.forward))
-    copyto!(f, T.(reg.forward))
-    gu, out, n = reg.grid, similar(a, to_size), size(a)
+# the label that fills most of the voxel, from the corners read at every place and their weights
+@inline function _most_common(got::NTuple{M,Tuple{NTuple{8,E},NTuple{8,T}}}) where {M,E,T}
+    first_ = got[1][1][1]
+    all(g -> all(==(first_), g[1]), got) && return first_
+    best, most = first_, zero(T)
+    for g in got, a in 1:8
+        l, total = g[1][a], zero(T)
+        l == best && most > 0 && continue
+        for h in got, b in 1:8
+            total += ifelse(h[1][b] == l, h[2][b], zero(T))
+        end
+        if total > most
+            best, most = l, total
+        end
+    end
+    return best
+end
+
+@inline _as(::Type{E}, x) where {E<:Integer} = unsafe_trunc(E, round(x))
+@inline _as(::Type{E}, x) where {E} = E(x)
+
+# The static voxels as means (or votes) over their own extent: `sub` places per axis, as many as the moving voxels are finer.
+function _warp(reg::AnatomyRegistration, a::AbstractArray{E,3}, spacing, origin, to_size, to_spacing, to_origin, outside, labels::Bool) where {E}
+    sub = ntuple(d -> clamp(round(Int, to_spacing[d] / spacing[d]), 1, 4), 3)
+    f = similar(a, Float32, size(reg.forward))
+    copyto!(f, Float32.(reg.forward))
+    return _warp!(similar(a, to_size), Float32, reg, f, a, spacing, origin, to_spacing, to_origin, E(outside), Val(labels), Val(sub), Val(prod(sub)))
+end
+function _warp!(out, ::Type{T}, reg, f, a::AbstractArray{E,3}, spacing, origin, to_spacing, to_origin, miss::E, ::Val{L}, ::Val{Sub}, ::Val{M}) where {T,E,L,Sub,M}
+    gu, n, nt = reg.grid, size(a), size(out)
     A = ntuple(e -> T(reg.A[(e - 1) ÷ 4 + 1, (e - 1) % 4 + 1]), 12)
     ts, to, s, o, ufirst, umm = T.(to_spacing), T.(to_origin), T.(spacing), T.(origin), T.(gu.first), T.(gu.mm)
-    nu, miss = gu.n, E(outside)
+    nu = gu.n
     _each(length(out), out) do idx
-        x = to .+ T.(_ijk(idx, to_size[1], to_size[2])) .* ts
-        z = x .+ _value(f, nu, _held((x .- ufirst) ./ umm, nu, T), Val(3))
-        y = (A[1] * z[1] + A[2] * z[2] + A[3] * z[3] + A[4], A[5] * z[1] + A[6] * z[2] + A[7] * z[3] + A[8], A[9] * z[1] + A[10] * z[2] + A[11] * z[3] + A[12])
-        q = (y .- o) ./ s
-        if all(map((p, m) -> p >= -T(0.5) && p <= m - T(0.5), q, n))
+        v = T.(_ijk(idx, nt[1], nt[2]))
+        got = ntuple(Val(M)) do m
+            at = _ijk(m, Sub[1], Sub[2])
+            x = to .+ (v .+ (T.(at) .+ T(0.5)) ./ T.(Sub) .- T(0.5)) .* ts
+            z = x .+ _value(f, nu, _held((x .- ufirst) ./ umm, nu, T), Val(3))
+            y = (A[1] * z[1] + A[2] * z[2] + A[3] * z[3] + A[4], A[5] * z[1] + A[6] * z[2] + A[7] * z[3] + A[8], A[9] * z[1] + A[10] * z[2] + A[11] * z[3] + A[12])
+            q = (y .- o) ./ s
+            inside = all(map((p, k) -> p >= -T(0.5) && p <= k - T(0.5), q, n))
             h = _held(q, n, T)
-            if nearest
-                i, j, k = map(p -> unsafe_trunc(Int, p + T(0.5)), h)
-                @inbounds out[idx] = a[i + n[1] * (j + n[2] * k) + 1]
+            if L
+                (i, j, k), (fx, fy, fz) = _corners(n, h)
+                ntuple(e -> inside ? @inbounds(a[i + (e - 1) % 2 + n[1] * (j + ((e - 1) ÷ 2) % 2 + n[2] * (k + (e - 1) ÷ 4)) + 1]) : miss, Val(8)),
+                ntuple(e -> (isodd(e) ? 1 - fx : fx) * (((e - 1) ÷ 2) % 2 == 0 ? 1 - fy : fy) * (e <= 4 ? 1 - fz : fz), Val(8))
             else
-                @inbounds out[idx] = _value(a, n, h, Val(1))[1]
+                inside ? _value(a, n, h, Val(1))[1] : T(miss)
             end
-        else
-            @inbounds out[idx] = miss
         end
+        @inbounds out[idx] = L ? _most_common(got) : _as(E, sum(got) / M)
     end
     return out
 end
@@ -398,15 +426,17 @@ end
 """
     transform_image(reg, moving, static; outside=-1000)
 
-The moving scan (a `PhysicalImage`) on the voxels of the static one, trilinear. Returns an (X, Y, Z) array.
+The moving scan (a `PhysicalImage`) on the voxels of the static one, trilinear, averaged over the extent of thick slices.
+Returns an (X, Y, Z) array.
 """
 transform_image(reg::AnatomyRegistration, moving::PhysicalImage{<:Any,5}, static::PhysicalImage{<:Any,5}; outside=-1000) =
-    _warp(reg, view(moving.data, :, :, :, 1, 1) |> copy, moving.spacing, moving.origin, spatial_size(static), static.spacing, static.origin, outside, false)
+    _warp(reg, reshape(moving.data, spatial_size(moving)), moving.spacing, moving.origin, spatial_size(static), static.spacing, static.origin, outside, false)
 
 """
     transform_labels(reg, labels, moving, static; outside=0)
 
-A label map on the voxels of `moving` carried onto those of `static`, nearest voxel: every value stays one of the labels.
+A label map on the voxels of `moving` carried onto those of `static`. Every static voxel takes the label that fills most of it, so a
+thick slice is not judged by its middle alone, and every value stays one of the labels.
 """
 transform_labels(reg::AnatomyRegistration, labels::AbstractArray{<:Integer,3}, moving::PhysicalImage{<:Any,5}, static::PhysicalImage{<:Any,5}; outside=0) =
     _warp(reg, labels, moving.spacing, moving.origin, spatial_size(static), static.spacing, static.origin, outside, true)
@@ -449,11 +479,14 @@ Two ways to use it:
 
 # Keyword arguments
 - `window=(-150, 60)`: HU range that counts. Its top lies near the brightness of blood and muscle without contrast.
-- `around=nothing`: points (3 x n, mm, in the moving scan), such as artery centre lines; the last levels care most about what lies near them.
-- `levels_mm=(4, 2, 1)`, `iterations=(60, 60, 30)`: voxel size and most iterations of each level.
-- `node_mm=4`, `smooth_mm=(12, 9, 6)`: spacing of the nodes the motion lives on, and how smooth it is kept at each level.
-- `label_weight`, `image_weight`: pull of each structure and of the image, per level.
-- `roughness=0.02`: price of strain. `step_mm=0.4`: largest move per iteration.
+- `around=nothing`: points (3 x n, mm, in the moving scan), such as artery centre lines: what lies within `around_mm` of them
+  weighs up to `around_weight` + 1 times more. It helped when the heart had moved by 15 mm and hurt below that, so it is off by default.
+- `levels_mm`, `iterations`, `smooth_mm`: voxel size, most iterations and smoothness of the motion at each level, coarse to fine:
+  `(4, 2, 1)`, `(60, 60, 30)`, `(10, 7, 5)` with label maps, and one coarser level first, `(8, 4, 2, 1)`, by the images alone.
+- `label_weight=(1, 0.5, 0.1)`, `image_weight`: pull of each structure and of the image, per level. Label maps lead at first; at the end
+  the image does, because drawn edges are never exact.
+- `node_mm=5`: spacing of the nodes the motion lives on. `roughness=0.02`: price of strain. `step_mm=0.8`: largest move per iteration.
+- `every=3`: the finest level looks at one voxel in three, others at each step.
 - `tolerance=1e-3`: a level ends when the loss fell by less than this share over 10 iterations.
 """
 function register_anatomy(
@@ -462,12 +495,14 @@ function register_anatomy(
     structures=nothing,
     around=nothing, around_mm=15, around_weight=4,
     window=(-150, 60),
-    levels_mm=(4, 2, 1), iterations=(60, 60, 30),
-    node_mm=4, smooth_mm=(12, 9, 6), squarings::Int=6,
-    label_weight=(1, 1, 0.3), image_weight=(1, 1, 1),
+    levels_mm=moving_labels === nothing ? (8, 4, 2, 1) : (4, 2, 1),
+    iterations=moving_labels === nothing ? (80, 60, 60, 30) : (60, 60, 30),
+    smooth_mm=moving_labels === nothing ? (16, 10, 7, 5) : (10, 7, 5),
+    label_weight=moving_labels === nothing ? map(_ -> 0, levels_mm) : (1, 0.5, 0.1), image_weight=map(_ -> 1, levels_mm),
+    node_mm=5, squarings::Int=6,
     affine_levels_mm=(6, 3), affine_iterations=(80, 40),
-    margin_mm=15, roughness=0.02, step_mm=0.4, floor_share=0.3, tolerance=1e-3,
-    every=1, verbose::Bool=false,
+    margin_mm=15, roughness=0.02, step_mm=0.8, floor_share=1, tolerance=1e-3,
+    every=3, verbose::Bool=false,
 ) where {T}
     t0 = time()
     size(moving.data, 4) == size(moving.data, 5) == size(static.data, 4) == size(static.data, 5) == 1 || throw(ArgumentError("one channel and one batch"))

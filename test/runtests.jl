@@ -4,6 +4,7 @@ using Random
 
 # Gradients of the deformable registration against finite differences: no Python, always run
 include("test_syn_gradients.jl")
+include("test_anatomy.jl")
 
 # Check if PythonCall and torch are available for parity testing
 const PYTHON_AVAILABLE = try

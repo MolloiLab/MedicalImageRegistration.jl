@@ -310,11 +310,9 @@ function gauss_smoothing(
         return copy(x)
     end
 
-    # Compute kernel size if not provided
-    # Following torchreg: kernel_size = 1 + 2 * max(1, shape // 50)
+    # Compute kernel size if not provided: wide enough for the sigma that was asked for
     if kernel_size === nothing
-        half_k = max.(1, (X, Y, Z) .÷ 50)
-        kernel_size = 1 .+ 2 .* half_k
+        kernel_size = 1 .+ 2 .* _gauss_half_width((X, Y, Z), sigma)
     end
     kx, ky, kz = kernel_size
 
@@ -325,6 +323,9 @@ function gauss_smoothing(
 
     return result
 end
+
+"Half width of the kernel per axis: at least torchreg's (`max(1, shape ÷ 50)`), and three sigma, or the kernel cuts the Gaussian short."
+_gauss_half_width(shape::NTuple{3,Int}, sigma::AbstractVector) = ntuple(d -> max(1, shape[d] ÷ 50, ceil(Int, 3 * sigma[d])), 3)
 
 """
     _gauss_smooth_axis(x, sigma, kernel_size, axis)
@@ -418,7 +419,7 @@ function _∇gauss_smoothing(d_output::AbstractArray{T,5}, sigma::AbstractVector
     X, Y, Z = size(d_output, 1), size(d_output, 2), size(d_output, 3)
     result = d_output
     for axis in 3:-1:1
-        half_k = max(1, (X, Y, Z)[axis] ÷ 50)
+        half_k = _gauss_half_width((X, Y, Z), sigma)[axis]
         result = _∇gauss_smooth_axis(result, sigma[axis], half_k, axis)
     end
     return result
