@@ -131,7 +131,7 @@ motion = register_anatomy(moving, static; loss = smooth_absolute)
 | `inv(motion)` | The same motion, the other way |
 | `volume_change(motion)` | Where the body stretched. A value of 0 or less means that the motion folds |
 
-For other images there are `AffineRegistration` (shift, turn, scale, and shear), `SyNRegistration` (smooth motion), and `register_clinical` (different voxel sizes). The [guide](docs/guide.md) explains them.
+For other images there are `AffineRegistration` (shift, turn, scale, and shear) and `SyNRegistration` (smooth motion). The [guide](docs/guide.md) explains them. [examples/heart.jl](examples/heart.jl) is a whole small program that needs no data.
 
 ## Credits
 

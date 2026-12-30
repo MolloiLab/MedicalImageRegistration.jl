@@ -889,12 +889,12 @@ Holds configuration and learned parameters for SyN diffeomorphic registration.
 
 # Example
 ```julia
-using Metal
+using CUDA
 
 reg = SyNRegistration{Float32}(
     scales = (4, 2, 1),
     iterations = (30, 30, 10),
-    array_type = MtlArray,
+    array_type = CuArray,
 )
 
 moved = register(reg, moving, static)
@@ -941,7 +941,7 @@ Create a new SyNRegistration with default parameters.
 - `align_corners::Bool=true`: Grid sampling alignment
 - `padding_mode::Symbol=:border`: Padding mode
 - `verbose::Bool=true`: Print progress
-- `array_type::Type=Array`: Array type (Array, MtlArray, CuArray)
+- `array_type::Type=Array`: Array type (`Array`, `CuArray`, ...)
 """
 function SyNRegistration{T}(;
     scales::Tuple{Vararg{Int}} = (4, 2, 1),

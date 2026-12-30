@@ -29,8 +29,6 @@ Holds configuration and learned parameters for affine image registration.
 
 # Example
 ```julia
-using Metal
-
 # Create registration model
 reg = AffineRegistration{Float32}(scales = (4, 2), iterations = (500, 100), is_3d = true)
 
@@ -80,7 +78,7 @@ Create a new AffineRegistration with default parameters.
 - `with_zoom::Bool=true`: Enable zoom
 - `with_shear::Bool=false`: Enable shear
 - `batch_size::Int=1`: Batch size for parameters
-- `array_type::Type=Array`: Array type (Array, MtlArray, CuArray, etc.)
+- `array_type::Type=Array`: Array type (`Array`, `CuArray`, ...)
 """
 function AffineRegistration{T}(;
     scales::Tuple{Vararg{Int}} = (4, 2),

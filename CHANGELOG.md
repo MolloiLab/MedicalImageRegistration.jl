@@ -2,10 +2,13 @@
 
 ## [Unreleased]
 
+## [0.2.0](https://github.com/MolloiLab/MedicalImageRegistration.jl/compare/v0.1.2...v0.2.0) (2026-12-30)
+
 ### Breaking
 
 * Enzyme is the only source of gradients. Mooncake and its rules are gone: call `loss_and_gradient`, or Enzyme itself.
 * `SyNRegistration` gives different, correct results, because of the fixes below.
+* `register_clinical`, `transform_clinical`, and `transform_clinical_inverse` are gone. They returned the scan on the wrong voxels and without the shift between the centers of mass, so do not use their results from earlier versions. Use `register_anatomy`.
 
 ### Added
 

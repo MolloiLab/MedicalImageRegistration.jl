@@ -1,6 +1,6 @@
 # Guide
 
-The [README](../README.md) shows how to register two CT scans of one body with `register_anatomy`. This page covers the other tools of the package. Every example runs as printed.
+The [README](../README.md) shows how to register two CT scans of one body with `register_anatomy`. This page covers the other tools of the package. Every example runs as printed, and the tests check it. [examples/heart.jl](../examples/heart.jl) is a whole small program.
 
 ## Arrays
 
@@ -21,7 +21,7 @@ The type of the array decides where the work runs. Put both images on the same d
 | :--- | :--- | :--- | :--- |
 | Any processor | none | `Array` | yes |
 | NVIDIA | [CUDA.jl](https://github.com/JuliaGPU/CUDA.jl) | `CuArray` | yes |
-| Apple | [Metal.jl](https://github.com/JuliaGPU/Metal.jl) | `MtlArray` | not in this version |
+| Apple | [Metal.jl](https://github.com/JuliaGPU/Metal.jl) | `MtlArray` | the basic operations only |
 | AMD | [AMDGPU.jl](https://github.com/JuliaGPU/AMDGPU.jl) | `ROCArray` | not in this version |
 
 Start Julia with several threads, such as `julia -t 8`, to use more of the processor.
@@ -75,6 +75,8 @@ value, gradient = loss_and_gradient(smooth_absolute, moving, static)
 ```
 
 On a graphics card, write the loss with broadcasts and sums over the whole image, or with the losses above. A loop over single voxels stops with an error.
+
+Keep `mi_loss` and `nmi_loss` for `AffineRegistration`. In `register_anatomy` they made the match worse in our test, and it does not need them: it already treats blood with and without contrast as the same tissue.
 
 ## CT numbers
 
@@ -140,8 +142,6 @@ moved = register(affine, moving, static; final_interpolation = :nearest)
 issubset(Set(moved), Set(moving)) # true
 ```
 
-`register_clinical` uses `:nearest` by default.
-
 CT numbers in the lung change with every breath, because air enters. No choice of interpolation changes that, so compare lung density between two scans with care. `volume_change` shows where the lung stretched.
 
 ## CT scans in practice
@@ -155,38 +155,18 @@ CT numbers in the lung change with every breath, because air enters. No choice o
 
 ## Scans with different voxel sizes
 
-`register_clinical` aligns the centers of mass, crops both scans to the part they share, registers them at one voxel size, and applies the motion to the original scan.
+`register_anatomy` works in mm, so the two CT scans can have any voxel size. The other registrations work in voxels. Bring both images to one voxel size first:
 
 ```julia
-thick = PhysicalImage(static[:, :, 1:3:end, :, :]; spacing = (1.0f0, 1.0f0, 3.0f0))
 thin = PhysicalImage(moving; spacing = (1.0f0, 1.0f0, 1.0f0))
-
-result = register_clinical(
-    thin,
-    thick;
-    registration_resolution = 2.0f0,
-    loss_fn = mi_loss,
-    window_hu = false,
-    com_threshold = 0.1,
-    affine_scales = (2, 1),
-    affine_iterations = (50, 25),
-    verbose = false,
-)
-
-result.moved_image # `thin` on the voxels of `thick`
-result.metrics     # mutual information before and after
-mask = transform_clinical(result, thin; interpolation = :nearest)
+even = resample(thin, (2.0f0, 2.0f0, 2.0f0)) # new spacing in mm
 ```
-
-For smooth motion, add `registration_type = :syn`. With `compute_inverse = true` as well, `transform_clinical_inverse` brings images back the other way.
-
-For real CT scans, leave out `window_hu` and `com_threshold`: their defaults are in HU. For a scan with contrast and one without, `register_anatomy` is the better choice.
 
 ## Everything else
 
 Each function has a help text, as in `?register_anatomy`.
 
-- **Points, images, and labels after `register_anatomy`:** `transform_points`, `transform_image`, `transform_labels`, `volume_change`
+- **Points, images, and labels after `register_anatomy`:** `transform_points`, `transform_image`, `transform_labels`, `volume_change`, `inv`
 - **Building blocks:** `grid_sample`, `affine_grid`, `affine_grid_physical`, `compose_affine`, `affine_transform`, `spatial_transform`, `diffeomorphic_transform`, `composition_transform`, `invert_displacement`, `gauss_smoothing`, `linear_elasticity`
 - **Voxel sizes and fields of view:** `resample`, `resample_displacement`, `resample_velocity`, `center_of_mass`, `align_centers`, `crop_to_overlap`, `window_intensity`
 

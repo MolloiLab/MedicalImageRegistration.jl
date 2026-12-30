@@ -9,6 +9,9 @@ include("test_anatomy.jl")
 # Gradients by Enzyme: against finite differences, and on the graphics card against the CPU
 include("test_enzyme.jl")
 
+# The example and the code of the guide
+include("test_docs.jl")
+
 # Check if PythonCall and torch are available for parity testing
 const PYTHON_AVAILABLE = try
     using PythonCall
@@ -56,9 +59,6 @@ if PYTHON_AVAILABLE
 
     # Transform resampling tests
     include("test_resample_transform.jl")
-
-    # Clinical registration workflow tests
-    include("test_clinical.jl")
 
     # Preprocessing pipeline tests
     include("test_preprocess.jl")

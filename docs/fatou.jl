@@ -1,13 +1,11 @@
-# Fatou for the Julia it cannot see as code: the ```julia blocks of README.md and docs/, the examples in the docstrings of
-# src/, and the cells of the Pluto notebook. Needs only Julia and `fatou`.
+# Fatou for the Julia it cannot see as code: the ```julia blocks of README.md and docs/, and the examples in the
+# docstrings of src/. Needs only Julia and `fatou`.
 #
 #     julia docs/fatou.jl            # check: exit 1 if a block is not formatted, cannot be read, or has a lint finding
 #     julia docs/fatou.jl --write    # format in place
 
 const ROOT = dirname(@__DIR__)
 const FENCE = r"^```julia[ \t]*\n(.*?)^```[ \t]*$"ms
-# one notebook cell: marker, Pluto's own notes, code, and the blank line before the next marker
-const CELL = r"^# ╔═╡ (?!Cell order)([0-9a-f-]{36})\n((?:# ╠═╡ .*\n)*)(.*?)(?=\n+# ╔═╡ )"ms
 # what a block cannot know: names from the text around it, and results shown but not used
 const NOT_IN_BLOCKS = ["undefined-name", "unused-binding", "unused-import"]
 
@@ -59,34 +57,21 @@ function page(path, write_it)
     text = read(path, String)
     name = relpath(path, ROOT)
     problems = String[]
-    new = if startswith(text, "### A Pluto.jl notebook ###")
-        replace(
-            text,
-            CELL =>
-                s -> begin
-                    m = match(CELL, s * "\n\n# ╔═╡ ")
-                    skip = startswith(m[1], "00000000") || occursin("disabled = true", m[2])
-                    code = skip ? m[3] : piece(m[3], "$name, cell $(m[1])", problems)
-                    "# ╔═╡ $(m[1])\n$(m[2])$code"
-                end,
-        )
-    else
-        replace(
-            text,
-            FENCE =>
-                s -> begin
-                    code = match(FENCE, s)[1]
-                    label = "$name, block `$(first(split(strip(code), '\n')))`"
-                    "```julia\n$(rstrip(piece(code, label, problems)))\n```"
-                end,
-        )
-    end
+    new = replace(
+        text,
+        FENCE =>
+            s -> begin
+                code = match(FENCE, s)[1]
+                label = "$name, block `$(first(split(strip(code), '\n')))`"
+                "```julia\n$(rstrip(piece(code, label, problems)))\n```"
+            end,
+    )
     write_it && new != text && write(path, new)
     return problems
 end
 
 function main(write_it)
-    pages = [joinpath(ROOT, "README.md"), joinpath(ROOT, "examples", "cardiac_ct.jl")]
+    pages = [joinpath(ROOT, "README.md")]
     for folder in ("docs", "src"), file in readdir(joinpath(ROOT, folder); join = true)
         endswith(file, folder == "docs" ? ".md" : ".jl") && push!(pages, file)
     end

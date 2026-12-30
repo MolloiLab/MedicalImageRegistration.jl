@@ -46,9 +46,6 @@ include("anatomy.jl")
 # Gradients: Enzyme rules, and the gradient of any loss
 include("gradients.jl")
 
-# High-level clinical registration workflow
-include("clinical.jl")
-
 # Exports - Core operations
 export grid_sample
 export affine_grid
@@ -84,9 +81,5 @@ export affine_transform, apply_flows
 # Exports - Registration by anatomy
 export AnatomyRegistration, register_anatomy
 export transform_points, transform_image, transform_labels, volume_change
-
-# Exports - Clinical workflow
-export ClinicalRegistrationResult
-export register_clinical, transform_clinical, transform_clinical_inverse
 
 end # module

@@ -21,18 +21,11 @@ Manifest.toml
 .DS_Store
 Thumbs.db
 
-# Documentation build
-/docs/build/
-/docs/site/
-
 # Test artifacts
 /test/output/
 *.png
 *.nii
 *.nii.gz
-
-# Ralph loop (autonomous agent workspace)
-ralph_loop/
 
 # Jupyter
 .ipynb_checkpoints/
@@ -41,6 +34,4 @@ ralph_loop/
 lcov.info
 coverage/
 
-# Examples/...
-examples/DICOMs/
 !docs/assets/*.png
