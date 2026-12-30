@@ -1,6 +1,5 @@
-# GPU-accelerated compose_affine with Mooncake AD support
+# GPU-accelerated compose_affine
 # Builds affine transformation matrix from translation, rotation, zoom, and shear components
-# Dependencies imported by parent module: AK, Mooncake, CoDual, NoFData, NoRData, @is_primitive, MinimalCtx
 
 # ============================================================================
 # Julia Array Convention: column-major, dimensions are (D, N) or (D, D, N)
@@ -89,9 +88,9 @@ function _compose_affine_2d(
     N = size(translation, 2)
 
     # Output: (2, 3, N)
-    theta = similar(translation, 2, 3, N)
+    theta = _new(translation, 2, 3, N)
 
-    AK.foreachindex(theta) do idx
+    _each(theta) do idx
         # Linear index to (row, col, n)
         row, col, n = _linear_to_cartesian_3d_compose(idx, 2, 3)
 
@@ -142,9 +141,9 @@ function _compose_affine_3d(
     N = size(translation, 2)
 
     # Output: (3, 4, N)
-    theta = similar(translation, 3, 4, N)
+    theta = _new(translation, 3, 4, N)
 
-    AK.foreachindex(theta) do idx
+    _each(theta) do idx
         row, col, n = _linear_to_cartesian_3d_compose(idx, 3, 4)
 
         if col == 4
@@ -216,7 +215,7 @@ function _∇compose_affine_2d!(
 ) where T
     N = size(translation, 2)
 
-    AK.foreachindex(d_theta) do idx
+    _each(d_theta) do idx
         row, col, n = _linear_to_cartesian_3d_compose(idx, 2, 3)
 
         d_out = @inbounds d_theta[idx]
@@ -273,7 +272,7 @@ function _∇compose_affine_3d!(
 ) where T
     N = size(translation, 2)
 
-    AK.foreachindex(d_theta) do idx
+    _each(d_theta) do idx
         row, col, n = _linear_to_cartesian_3d_compose(idx, 3, 4)
 
         d_out = @inbounds d_theta[idx]
@@ -320,51 +319,4 @@ function _∇compose_affine_3d!(
     end
 
     return nothing
-end
-
-# ============================================================================
-# Mooncake rrule!! Definitions
-# ============================================================================
-
-@is_primitive MinimalCtx Tuple{typeof(compose_affine), AbstractArray{<:Any,2}, AbstractArray{<:Any,3}, AbstractArray{<:Any,2}, AbstractArray{<:Any,2}}
-
-function Mooncake.rrule!!(
-    ::CoDual{typeof(compose_affine)},
-    translation::CoDual{A1, F1},
-    rotation::CoDual{A2, F2},
-    zoom::CoDual{A3, F3},
-    shear::CoDual{A4, F4}
-) where {A1<:AbstractArray{<:Any,2}, F1, A2<:AbstractArray{<:Any,3}, F2, A3<:AbstractArray{<:Any,2}, F3, A4<:AbstractArray{<:Any,2}, F4}
-    translation_primal = translation.x
-    rotation_primal = rotation.x
-    zoom_primal = zoom.x
-    shear_primal = shear.x
-
-    translation_fdata = translation.dx
-    rotation_fdata = rotation.dx
-    zoom_fdata = zoom.dx
-    shear_fdata = shear.dx
-
-    D = size(translation_primal, 1)
-
-    output = compose_affine(translation_primal, rotation_primal, zoom_primal, shear_primal)
-    output_fdata = similar(output)
-    fill!(output_fdata, zero(eltype(output)))
-
-    function compose_affine_pullback(_rdata)
-        if D == 2
-            _∇compose_affine_2d!(
-                translation_fdata, rotation_fdata, zoom_fdata, shear_fdata,
-                output_fdata, translation_primal, rotation_primal, zoom_primal, shear_primal
-            )
-        else
-            _∇compose_affine_3d!(
-                translation_fdata, rotation_fdata, zoom_fdata, shear_fdata,
-                output_fdata, translation_primal, rotation_primal, zoom_primal, shear_primal
-            )
-        end
-        return NoRData(), NoRData(), NoRData(), NoRData(), NoRData()
-    end
-
-    return CoDual(output, output_fdata), compose_affine_pullback
 end

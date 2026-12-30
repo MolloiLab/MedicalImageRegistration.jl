@@ -1,10 +1,8 @@
-# Test affine_grid on GPU (Metal) with Mooncake AD
+# Test affine_grid on GPU (Metal)
 
 using Test
 using MedicalImageRegistration
 using StableRNGs
-import Mooncake
-import Mooncake: CoDual, NoFData, NoRData
 
 # Include test helpers for conditional GPU testing
 include("test_helpers.jl")
@@ -116,21 +114,21 @@ end
 # ============================================================================
 
 @testset "affine_grid 2D gradients" begin
-    @testset "Mooncake rrule!! on CPU" begin
+    @testset "Gradient on CPU" begin
         theta = zeros(Float32, 2, 3, 1)
         theta[1, 1, 1] = 1.0f0
         theta[2, 2, 1] = 1.0f0
 
         theta_fdata = zeros(Float32, 2, 3, 1)
-        theta_codual = CoDual(theta, theta_fdata)
-        fn_codual = CoDual(affine_grid, NoFData())
+        theta_codual = Both(theta, theta_fdata)
+        fn_codual = Both(affine_grid, nothing)
 
-        output_codual, pullback = Mooncake.rrule!!(fn_codual, theta_codual, CoDual((4, 4), NoFData()))
+        output_codual, pullback = with_way_back(fn_codual, theta_codual, Both((4, 4), nothing))
 
         @test size(output_codual.x) == (2, 4, 4, 1)
 
         output_codual.dx .= 1.0f0
-        pullback(NoRData())
+        pullback()
 
         # Translation gradients should equal grid size
         @test isapprox(theta_fdata[1, 3, 1], 16.0f0; rtol=1e-5)  # 4*4 = 16
@@ -138,20 +136,20 @@ end
     end
 
     if METAL_AVAILABLE
-        @testset "Mooncake rrule!! on Metal" begin
+        @testset "Gradient on Metal" begin
             theta_cpu = rand(StableRNG(300), Float32, 2, 3, 1)
             theta_mtl = MtlArray(theta_cpu)
             theta_fdata = Metal.zeros(Float32, 2, 3, 1)
 
-            theta_codual = CoDual(theta_mtl, theta_fdata)
-            fn_codual = CoDual(affine_grid, NoFData())
+            theta_codual = Both(theta_mtl, theta_fdata)
+            fn_codual = Both(affine_grid, nothing)
 
-            output_codual, pullback = Mooncake.rrule!!(fn_codual, theta_codual, CoDual((8, 8), NoFData()))
+            output_codual, pullback = with_way_back(fn_codual, theta_codual, Both((8, 8), nothing))
 
             @test output_codual.x isa MtlArray
 
             output_codual.dx .= 1.0f0
-            pullback(NoRData())
+            pullback()
 
             # Check Metal gives non-zero gradients
             @test any(Array(theta_fdata) .!= 0)
@@ -174,11 +172,11 @@ end
 
         # Analytical
         theta_fdata = zeros(Float32, 2, 3, 1)
-        theta_codual = CoDual(theta, theta_fdata)
-        fn_codual = CoDual(affine_grid, NoFData())
-        output_codual, pullback = Mooncake.rrule!!(fn_codual, theta_codual, CoDual((4, 4), NoFData()))
+        theta_codual = Both(theta, theta_fdata)
+        fn_codual = Both(affine_grid, nothing)
+        output_codual, pullback = with_way_back(fn_codual, theta_codual, Both((4, 4), nothing))
         output_codual.dx .= 1.0f0
-        pullback(NoRData())
+        pullback()
 
         @test isapprox(theta_fdata[1, 3, 1], fd_grad; rtol=1e-2)
     end
@@ -212,16 +210,16 @@ end
 
         # Analytical - with matching weights
         theta_fdata = zeros(Float32, 2, 3, 1)
-        theta_codual = CoDual(theta, theta_fdata)
-        fn_codual = CoDual(affine_grid, NoFData())
-        output_codual, pullback = Mooncake.rrule!!(fn_codual, theta_codual, CoDual((4, 4), NoFData()))
+        theta_codual = Both(theta, theta_fdata)
+        fn_codual = Both(affine_grid, nothing)
+        output_codual, pullback = with_way_back(fn_codual, theta_codual, Both((4, 4), nothing))
 
         # Set weighted upstream gradient
         for j in 1:4, i in 1:4
             w = Float32(i + j)
             output_codual.dx[1, i, j, 1] = w
         end
-        pullback(NoRData())
+        pullback()
 
         @test isapprox(theta_fdata[1, 1, 1], fd_grad; rtol=1e-2)
     end
@@ -229,21 +227,21 @@ end
 
 @testset "affine_grid 3D gradients" begin
     if METAL_AVAILABLE
-        @testset "Mooncake rrule!! on Metal 3D" begin
+        @testset "Gradient on Metal 3D" begin
             theta_cpu = rand(StableRNG(400), Float32, 3, 4, 1)
             theta_mtl = MtlArray(theta_cpu)
             theta_fdata = Metal.zeros(Float32, 3, 4, 1)
 
-            theta_codual = CoDual(theta_mtl, theta_fdata)
-            fn_codual = CoDual(affine_grid, NoFData())
+            theta_codual = Both(theta_mtl, theta_fdata)
+            fn_codual = Both(affine_grid, nothing)
 
-            output_codual, pullback = Mooncake.rrule!!(fn_codual, theta_codual, CoDual((4, 4, 4), NoFData()))
+            output_codual, pullback = with_way_back(fn_codual, theta_codual, Both((4, 4, 4), nothing))
 
             @test output_codual.x isa MtlArray
             @test size(output_codual.x) == (3, 4, 4, 4, 1)
 
             output_codual.dx .= 1.0f0
-            pullback(NoRData())
+            pullback()
 
             # Translation gradients should equal grid size (4*4*4 = 64)
             theta_fdata_cpu = Array(theta_fdata)
@@ -253,19 +251,19 @@ end
         end
     end
 
-    @testset "Mooncake rrule!! on CPU 3D" begin
+    @testset "Gradient on CPU 3D" begin
         theta = rand(StableRNG(400), Float32, 3, 4, 1)
         theta_fdata = zeros(Float32, 3, 4, 1)
 
-        theta_codual = CoDual(theta, theta_fdata)
-        fn_codual = CoDual(affine_grid, NoFData())
+        theta_codual = Both(theta, theta_fdata)
+        fn_codual = Both(affine_grid, nothing)
 
-        output_codual, pullback = Mooncake.rrule!!(fn_codual, theta_codual, CoDual((4, 4, 4), NoFData()))
+        output_codual, pullback = with_way_back(fn_codual, theta_codual, Both((4, 4, 4), nothing))
 
         @test size(output_codual.x) == (3, 4, 4, 4, 1)
 
         output_codual.dx .= 1.0f0
-        pullback(NoRData())
+        pullback()
 
         # Translation gradients should equal grid size (4*4*4 = 64)
         @test isapprox(theta_fdata[1, 4, 1], 64.0f0; rtol=1e-4)

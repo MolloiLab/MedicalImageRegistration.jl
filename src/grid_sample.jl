@@ -1,6 +1,5 @@
-# GPU-accelerated grid_sample with Mooncake AD support
+# GPU-accelerated grid_sample
 # Uses AcceleratedKernels.jl for cross-platform GPU execution
-# Dependencies imported by parent module: AK, Mooncake, CoDual, NoFData, NoRData, @is_primitive, MinimalCtx, Atomix
 
 # ============================================================================
 # Julia Array Convention: (X, Y, [Z], C, N) - column-major
@@ -97,9 +96,9 @@ function _grid_sample_2d(
     @assert coord_dim == 2 "Grid must have 2 coordinates for 2D input"
     @assert N == N_grid "Batch size mismatch between input ($N) and grid ($N_grid)"
 
-    output = similar(input, X_out, Y_out, C, N)
+    output = _new(input, X_out, Y_out, C, N)
 
-    AK.foreachindex(output) do idx
+    _each(output) do idx
         # Convert linear index to (i_out, j_out, c, n)
         i_out, j_out, c, n = _linear_to_cartesian_4d(idx, X_out, Y_out, C)
 
@@ -131,9 +130,9 @@ function _grid_sample_2d(
     @assert coord_dim == 2 "Grid must have 2 coordinates for 2D input"
     @assert N == N_grid "Batch size mismatch between input ($N) and grid ($N_grid)"
 
-    output = similar(input, X_out, Y_out, C, N)
+    output = _new(input, X_out, Y_out, C, N)
 
-    AK.foreachindex(output) do idx
+    _each(output) do idx
         # Convert linear index to (i_out, j_out, c, n)
         i_out, j_out, c, n = _linear_to_cartesian_4d(idx, X_out, Y_out, C)
 
@@ -168,9 +167,9 @@ function _grid_sample_3d(
     @assert coord_dim == 3 "Grid must have 3 coordinates for 3D input"
     @assert N == N_grid "Batch size mismatch between input ($N) and grid ($N_grid)"
 
-    output = similar(input, X_out, Y_out, Z_out, C, N)
+    output = _new(input, X_out, Y_out, Z_out, C, N)
 
-    AK.foreachindex(output) do idx
+    _each(output) do idx
         # Convert linear index to (i_out, j_out, k_out, c, n)
         i_out, j_out, k_out, c, n = _linear_to_cartesian_5d(idx, X_out, Y_out, Z_out, C)
 
@@ -203,9 +202,9 @@ function _grid_sample_3d(
     @assert coord_dim == 3 "Grid must have 3 coordinates for 3D input"
     @assert N == N_grid "Batch size mismatch between input ($N) and grid ($N_grid)"
 
-    output = similar(input, X_out, Y_out, Z_out, C, N)
+    output = _new(input, X_out, Y_out, Z_out, C, N)
 
-    AK.foreachindex(output) do idx
+    _each(output) do idx
         # Convert linear index to (i_out, j_out, k_out, c, n)
         i_out, j_out, k_out, c, n = _linear_to_cartesian_5d(idx, X_out, Y_out, Z_out, C)
 
@@ -460,7 +459,7 @@ function _∇grid_sample_input_2d!(
     _, X_out, Y_out, N = size(grid)
     C = size(d_output, 3)
 
-    AK.foreachindex(d_output) do idx
+    _each(d_output) do idx
         i_out, j_out, c, n = _linear_to_cartesian_4d(idx, X_out, Y_out, C)
 
         d_out_val = @inbounds d_output[idx]
@@ -532,7 +531,7 @@ function _∇grid_sample_grid_2d!(
     X_in, Y_in, C, N = size(input)
     _, X_out, Y_out, _ = size(grid)
 
-    AK.foreachindex(d_output) do idx
+    _each(d_output) do idx
         i_out, j_out, c, n = _linear_to_cartesian_4d(idx, X_out, Y_out, C)
 
         d_out_val = @inbounds d_output[idx]
@@ -596,7 +595,7 @@ function _∇grid_sample_input_3d!(
     _, X_out, Y_out, Z_out, N = size(grid)
     C = size(d_output, 4)
 
-    AK.foreachindex(d_output) do idx
+    _each(d_output) do idx
         i_out, j_out, k_out, c, n = _linear_to_cartesian_5d(idx, X_out, Y_out, Z_out, C)
 
         d_out_val = @inbounds d_output[idx]
@@ -678,7 +677,7 @@ function _∇grid_sample_grid_3d!(
     X_in, Y_in, Z_in, C, N = size(input)
     _, X_out, Y_out, Z_out, _ = size(grid)
 
-    AK.foreachindex(d_output) do idx
+    _each(d_output) do idx
         i_out, j_out, k_out, c, n = _linear_to_cartesian_5d(idx, X_out, Y_out, Z_out, C)
 
         d_out_val = @inbounds d_output[idx]
@@ -743,82 +742,4 @@ function _∇grid_sample_grid_3d!(
     end
 
     return nothing
-end
-
-# ============================================================================
-# Mooncake rrule!! Definitions
-# ============================================================================
-
-# Mark as primitives
-@is_primitive MinimalCtx Tuple{typeof(grid_sample), AbstractArray{<:Any,4}, AbstractArray{<:Any,4}}
-@is_primitive MinimalCtx Tuple{typeof(grid_sample), AbstractArray{<:Any,5}, AbstractArray{<:Any,5}}
-
-# 2D rrule!!
-function Mooncake.rrule!!(
-    ::CoDual{typeof(grid_sample)},
-    input::CoDual{A1, F1},
-    grid::CoDual{A2, F2};
-    padding_mode::Symbol=:zeros,
-    align_corners::Bool=true,
-    interpolation::Symbol=:bilinear
-) where {A1<:AbstractArray{<:Any,4}, F1, A2<:AbstractArray{<:Any,4}, F2}
-    input_primal = input.x
-    input_fdata = input.dx
-    grid_primal = grid.x
-    grid_fdata = grid.dx
-
-    pm = padding_mode === :zeros ? ZerosPadding() : BorderPadding()
-    ac = Val(align_corners)
-    use_nearest = interpolation === :nearest
-
-    output = grid_sample(input_primal, grid_primal; padding_mode, align_corners, interpolation)
-    output_fdata = similar(output)
-    fill!(output_fdata, zero(eltype(output)))
-
-    function grid_sample_2d_pullback(_rdata)
-        # Nearest-neighbor interpolation has zero gradients (non-differentiable)
-        if !use_nearest
-            _∇grid_sample_input_2d!(input_fdata, output_fdata, grid_primal, pm, ac)
-            _∇grid_sample_grid_2d!(grid_fdata, output_fdata, input_primal, grid_primal, pm, ac)
-        end
-        # For nearest mode, input_fdata and grid_fdata stay at zero
-        return NoRData(), NoRData(), NoRData()
-    end
-
-    return CoDual(output, output_fdata), grid_sample_2d_pullback
-end
-
-# 3D rrule!!
-function Mooncake.rrule!!(
-    ::CoDual{typeof(grid_sample)},
-    input::CoDual{A1, F1},
-    grid::CoDual{A2, F2};
-    padding_mode::Symbol=:zeros,
-    align_corners::Bool=true,
-    interpolation::Symbol=:bilinear
-) where {A1<:AbstractArray{<:Any,5}, F1, A2<:AbstractArray{<:Any,5}, F2}
-    input_primal = input.x
-    input_fdata = input.dx
-    grid_primal = grid.x
-    grid_fdata = grid.dx
-
-    pm = padding_mode === :zeros ? ZerosPadding() : BorderPadding()
-    ac = Val(align_corners)
-    use_nearest = interpolation === :nearest
-
-    output = grid_sample(input_primal, grid_primal; padding_mode, align_corners, interpolation)
-    output_fdata = similar(output)
-    fill!(output_fdata, zero(eltype(output)))
-
-    function grid_sample_3d_pullback(_rdata)
-        # Nearest-neighbor interpolation has zero gradients (non-differentiable)
-        if !use_nearest
-            _∇grid_sample_input_3d!(input_fdata, output_fdata, grid_primal, pm, ac)
-            _∇grid_sample_grid_3d!(grid_fdata, output_fdata, input_primal, grid_primal, pm, ac)
-        end
-        # For nearest mode, input_fdata and grid_fdata stay at zero
-        return NoRData(), NoRData(), NoRData()
-    end
-
-    return CoDual(output, output_fdata), grid_sample_3d_pullback
 end

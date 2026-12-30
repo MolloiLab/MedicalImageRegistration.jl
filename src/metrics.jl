@@ -1,6 +1,5 @@
-# GPU-accelerated loss functions with Mooncake AD support
+# GPU-accelerated loss functions
 # Uses AcceleratedKernels.jl for cross-platform GPU execution
-# Dependencies imported by parent module: AK, Mooncake, CoDual, NoFData, NoRData, @is_primitive, MinimalCtx, Atomix
 
 # ============================================================================
 # Helper: GPU-compatible scalar extraction
@@ -9,7 +8,7 @@
 # Extract scalar from 1-element GPU array without scalar indexing
 @inline function _extract_scalar(arr::AbstractArray{T}) where T
     # Use reduce to extract the single value - works on GPU
-    return AK.reduce(+, arr; init=zero(T))
+    return _total(arr)
 end
 
 # ============================================================================
@@ -43,19 +42,18 @@ end
 function _mse_loss_impl(pred::AbstractArray{T}, target::AbstractArray{T}) where T
     # Compute squared differences
     n = length(pred)
-    sq_diff = similar(pred)
+    sq_diff = _new(pred)
 
-    AK.foreachindex(sq_diff) do idx
+    _each(sq_diff) do idx
         diff = @inbounds pred[idx] - target[idx]
         @inbounds sq_diff[idx] = diff * diff
     end
 
     # GPU-compatible reduction for sum
-    total = AK.reduce(+, sq_diff; init=zero(T))
+    total = _total(sq_diff)
 
     # Return as 1-element array to stay on GPU
-    result = similar(pred, 1)
-    fill!(result, total / T(n))
+    result = _boxed(total / T(n), pred)
     return result
 end
 
@@ -68,7 +66,7 @@ function _∇mse_loss!(d_pred, d_target, d_output_arr, pred, target)
     d_output = _extract_scalar(d_output_arr)
     scale = T(2) * d_output / n
 
-    AK.foreachindex(d_pred) do idx
+    _each(d_pred) do idx
         diff = @inbounds pred[idx] - target[idx]
         @inbounds d_pred[idx] += scale * diff
         @inbounds d_target[idx] += -scale * diff
@@ -76,33 +74,6 @@ function _∇mse_loss!(d_pred, d_target, d_output_arr, pred, target)
     return nothing
 end
 
-# Mooncake rrule!! for mse_loss
-@is_primitive MinimalCtx Tuple{typeof(mse_loss), AbstractArray, AbstractArray}
-
-function Mooncake.rrule!!(
-    ::CoDual{typeof(mse_loss)},
-    pred::CoDual{P, FP},
-    target::CoDual{G, FG}
-) where {P<:AbstractArray, FP, G<:AbstractArray, FG}
-    pred_primal = pred.x
-    target_primal = target.x
-    pred_fdata = pred.dx
-    target_fdata = target.dx
-    T = eltype(pred_primal)
-
-    # Forward pass
-    output = mse_loss(pred_primal, target_primal)
-    output_fdata = similar(output)
-    fill!(output_fdata, zero(T))
-
-    function mse_loss_pullback(_rdata)
-        # Pass the whole fdata array - we'll extract scalar inside
-        _∇mse_loss!(pred_fdata, target_fdata, output_fdata, pred_primal, target_primal)
-        return NoRData(), NoRData(), NoRData()
-    end
-
-    return CoDual(output, output_fdata), mse_loss_pullback
-end
 
 
 # ============================================================================
@@ -142,10 +113,10 @@ end
 
 function _dice_score_impl(pred::AbstractArray{T}, target::AbstractArray{T}) where T
     # Compute intersection and union element-wise
-    inter = similar(pred)
-    union_arr = similar(pred)
+    inter = _new(pred)
+    union_arr = _new(pred)
 
-    AK.foreachindex(pred) do idx
+    _each(pred) do idx
         p = @inbounds pred[idx]
         t = @inbounds target[idx]
         @inbounds inter[idx] = p * t
@@ -153,15 +124,14 @@ function _dice_score_impl(pred::AbstractArray{T}, target::AbstractArray{T}) wher
     end
 
     # GPU-compatible reduction
-    inter_sum = AK.reduce(+, inter; init=zero(T))
-    union_sum = AK.reduce(+, union_arr; init=zero(T))
+    inter_sum = _total(inter)
+    union_sum = _total(union_arr)
 
     # Compute Dice score: 2 * intersection / union
     eps = T(1e-7)  # Avoid division by zero
     dice = T(2) * inter_sum / (union_sum + eps)
 
-    result = similar(pred, 1)
-    fill!(result, dice)
+    result = _boxed(dice, pred)
     return result
 end
 
@@ -178,7 +148,7 @@ function _∇dice_score!(d_pred, d_target, d_output_arr, pred, target, inter_sum
     # Extract upstream gradient
     d_output = _extract_scalar(d_output_arr)
 
-    AK.foreachindex(d_pred) do idx
+    _each(d_pred) do idx
         p = @inbounds pred[idx]
         t = @inbounds target[idx]
 
@@ -191,50 +161,6 @@ function _∇dice_score!(d_pred, d_target, d_output_arr, pred, target, inter_sum
     return nothing
 end
 
-# Mooncake rrule!! for dice_score
-@is_primitive MinimalCtx Tuple{typeof(dice_score), AbstractArray{<:Any,4}, AbstractArray{<:Any,4}}
-@is_primitive MinimalCtx Tuple{typeof(dice_score), AbstractArray{<:Any,5}, AbstractArray{<:Any,5}}
-
-function Mooncake.rrule!!(
-    ::CoDual{typeof(dice_score)},
-    pred::CoDual{P, FP},
-    target::CoDual{G, FG}
-) where {P<:AbstractArray, FP, G<:AbstractArray, FG}
-    pred_primal = pred.x
-    target_primal = target.x
-    pred_fdata = pred.dx
-    target_fdata = target.dx
-    T = eltype(pred_primal)
-
-    # Compute inter and union for both forward and backward
-    inter = similar(pred_primal)
-    union_arr = similar(pred_primal)
-
-    AK.foreachindex(pred_primal) do idx
-        p = @inbounds pred_primal[idx]
-        t = @inbounds target_primal[idx]
-        @inbounds inter[idx] = p * t
-        @inbounds union_arr[idx] = p + t
-    end
-
-    inter_sum = AK.reduce(+, inter; init=zero(T))
-    union_sum = AK.reduce(+, union_arr; init=zero(T))
-
-    eps = T(1e-7)
-    dice = T(2) * inter_sum / (union_sum + eps)
-
-    output = similar(pred_primal, 1)
-    fill!(output, dice)
-    output_fdata = similar(output)
-    fill!(output_fdata, zero(T))
-
-    function dice_score_pullback(_rdata)
-        _∇dice_score!(pred_fdata, target_fdata, output_fdata, pred_primal, target_primal, inter_sum, union_sum)
-        return NoRData(), NoRData(), NoRData()
-    end
-
-    return CoDual(output, output_fdata), dice_score_pullback
-end
 
 """
     dice_loss(pred, target)
@@ -252,9 +178,9 @@ Compute the Dice loss between `pred` and `target`.
 """
 function dice_loss(pred::AbstractArray{T,4}, target::AbstractArray{T,4}) where T
     score = dice_score(pred, target)
-    result = similar(score)
+    result = _new(score)
     # Use GPU-compatible operation
-    AK.foreachindex(result) do idx
+    _each(result) do idx
         @inbounds result[idx] = one(T) - score[idx]
     end
     return result
@@ -262,63 +188,13 @@ end
 
 function dice_loss(pred::AbstractArray{T,5}, target::AbstractArray{T,5}) where T
     score = dice_score(pred, target)
-    result = similar(score)
-    AK.foreachindex(result) do idx
+    result = _new(score)
+    _each(result) do idx
         @inbounds result[idx] = one(T) - score[idx]
     end
     return result
 end
 
-# Mooncake rrule!! for dice_loss
-@is_primitive MinimalCtx Tuple{typeof(dice_loss), AbstractArray{<:Any,4}, AbstractArray{<:Any,4}}
-@is_primitive MinimalCtx Tuple{typeof(dice_loss), AbstractArray{<:Any,5}, AbstractArray{<:Any,5}}
-
-function Mooncake.rrule!!(
-    ::CoDual{typeof(dice_loss)},
-    pred::CoDual{P, FP},
-    target::CoDual{G, FG}
-) where {P<:AbstractArray, FP, G<:AbstractArray, FG}
-    pred_primal = pred.x
-    target_primal = target.x
-    pred_fdata = pred.dx
-    target_fdata = target.dx
-    T = eltype(pred_primal)
-
-    # Compute inter and union
-    inter = similar(pred_primal)
-    union_arr = similar(pred_primal)
-
-    AK.foreachindex(pred_primal) do idx
-        p = @inbounds pred_primal[idx]
-        t = @inbounds target_primal[idx]
-        @inbounds inter[idx] = p * t
-        @inbounds union_arr[idx] = p + t
-    end
-
-    inter_sum = AK.reduce(+, inter; init=zero(T))
-    union_sum = AK.reduce(+, union_arr; init=zero(T))
-
-    eps = T(1e-7)
-    dice = T(2) * inter_sum / (union_sum + eps)
-
-    output = similar(pred_primal, 1)
-    fill!(output, one(T) - dice)
-    output_fdata = similar(output)
-    fill!(output_fdata, zero(T))
-
-    function dice_loss_pullback(_rdata)
-        # Gradient of 1-dice is -1 * gradient of dice
-        # We need to negate the upstream gradient
-        neg_fdata = similar(output_fdata)
-        AK.foreachindex(neg_fdata) do idx
-            @inbounds neg_fdata[idx] = -output_fdata[idx]
-        end
-        _∇dice_score!(pred_fdata, target_fdata, neg_fdata, pred_primal, target_primal, inter_sum, union_sum)
-        return NoRData(), NoRData(), NoRData()
-    end
-
-    return CoDual(output, output_fdata), dice_loss_pullback
-end
 
 
 # ============================================================================
@@ -361,7 +237,7 @@ function ncc_loss(
     return _ncc_loss_3d(pred, target, kernel_size, eps_num, eps_denom)
 end
 
-# Helper: compute local sum using AK.foreachindex
+# Helper: compute local sum
 # This is a simple box filter implementation
 function _local_sum_3d!(output::AbstractArray{T,5}, input::AbstractArray{T,5}, kernel_size::Int) where T
     X, Y, Z, C, N = size(input)
@@ -369,7 +245,7 @@ function _local_sum_3d!(output::AbstractArray{T,5}, input::AbstractArray{T,5}, k
 
     fill!(output, zero(T))
 
-    AK.foreachindex(output) do idx
+    _each(output) do idx
         # Convert linear index to (i, j, k, c, n)
         i, j, k, c, n = _linear_to_cartesian_5d_metrics(idx, X, Y, Z, C)
 
@@ -417,11 +293,11 @@ function _ncc_loss_3d(
     kernel_vol = T(kernel_size^3)
 
     # Allocate intermediate arrays
-    t_sum = similar(target)
-    p_sum = similar(pred)
-    t2_sum = similar(target)
-    p2_sum = similar(pred)
-    tp_sum = similar(pred)
+    t_sum = _new(target)
+    p_sum = _new(pred)
+    t2_sum = _new(target)
+    p2_sum = _new(pred)
+    tp_sum = _new(pred)
 
     # t_sum = local_sum(target)
     _local_sum_3d!(t_sum, target, kernel_size)
@@ -430,33 +306,33 @@ function _ncc_loss_3d(
     _local_sum_3d!(p_sum, pred, kernel_size)
 
     # t2_sum = local_sum(target^2)
-    t2 = similar(target)
-    AK.foreachindex(t2) do idx
+    t2 = _new(target)
+    _each(t2) do idx
         t = @inbounds target[idx]
         @inbounds t2[idx] = t * t
     end
     _local_sum_3d!(t2_sum, t2, kernel_size)
 
     # p2_sum = local_sum(pred^2)
-    p2 = similar(pred)
-    AK.foreachindex(p2) do idx
+    p2 = _new(pred)
+    _each(p2) do idx
         p = @inbounds pred[idx]
         @inbounds p2[idx] = p * p
     end
     _local_sum_3d!(p2_sum, p2, kernel_size)
 
     # tp_sum = local_sum(target * pred)
-    tp = similar(pred)
-    AK.foreachindex(tp) do idx
+    tp = _new(pred)
+    _each(tp) do idx
         @inbounds tp[idx] = target[idx] * pred[idx]
     end
     _local_sum_3d!(tp_sum, tp, kernel_size)
 
     # Compute NCC per element
-    cc_arr = similar(pred)
+    cc_arr = _new(pred)
     total_count = T(length(pred))
 
-    AK.foreachindex(cc_arr) do idx
+    _each(cc_arr) do idx
         t_s = @inbounds t_sum[idx]
         p_s = @inbounds p_sum[idx]
         t2_s = @inbounds t2_sum[idx]
@@ -479,11 +355,10 @@ function _ncc_loss_3d(
     end
 
     # GPU-compatible sum
-    ncc_sum = AK.reduce(+, cc_arr; init=zero(T))
+    ncc_sum = _total(cc_arr)
 
     # Return negative mean (loss to minimize)
-    result = similar(pred, 1)
-    fill!(result, -ncc_sum / total_count)
+    result = _boxed(-ncc_sum / total_count, pred)
     return result
 end
 
@@ -507,31 +382,31 @@ function _∇ncc_loss_3d!(
     d_output = _extract_scalar(d_output_arr)
 
     # Pre-compute local sums (needed for backward)
-    t_sum = similar(target)
-    p_sum = similar(pred)
-    t2_sum = similar(target)
-    p2_sum = similar(pred)
-    tp_sum = similar(pred)
+    t_sum = _new(target)
+    p_sum = _new(pred)
+    t2_sum = _new(target)
+    p2_sum = _new(pred)
+    tp_sum = _new(pred)
 
     _local_sum_3d!(t_sum, target, kernel_size)
     _local_sum_3d!(p_sum, pred, kernel_size)
 
-    t2 = similar(target)
-    AK.foreachindex(t2) do idx
+    t2 = _new(target)
+    _each(t2) do idx
         t = @inbounds target[idx]
         @inbounds t2[idx] = t * t
     end
     _local_sum_3d!(t2_sum, t2, kernel_size)
 
-    p2 = similar(pred)
-    AK.foreachindex(p2) do idx
+    p2 = _new(pred)
+    _each(p2) do idx
         p = @inbounds pred[idx]
         @inbounds p2[idx] = p * p
     end
     _local_sum_3d!(p2_sum, p2, kernel_size)
 
-    tp = similar(pred)
-    AK.foreachindex(tp) do idx
+    tp = _new(pred)
+    _each(tp) do idx
         @inbounds tp[idx] = target[idx] * pred[idx]
     end
     _local_sum_3d!(tp_sum, tp, kernel_size)
@@ -540,7 +415,7 @@ function _∇ncc_loss_3d!(
     scale = -d_output / total_count
 
     # Compute gradients
-    AK.foreachindex(d_pred) do idx
+    _each(d_pred) do idx
         i, j, k, c, n = _linear_to_cartesian_5d_metrics(idx, X, Y, Z, C)
 
         p_val = @inbounds pred[idx]
@@ -610,38 +485,3 @@ function _∇ncc_loss_3d!(
     return nothing
 end
 
-# Mooncake rrule!! for ncc_loss
-@is_primitive MinimalCtx Tuple{typeof(ncc_loss), AbstractArray{<:Any,5}, AbstractArray{<:Any,5}}
-
-function Mooncake.rrule!!(
-    ::CoDual{typeof(ncc_loss)},
-    pred::CoDual{P, FP},
-    target::CoDual{G, FG};
-    kernel_size::Int=7,
-    eps_num=nothing,
-    eps_denom=nothing
-) where {P<:AbstractArray{<:Any,5}, FP, G<:AbstractArray{<:Any,5}, FG}
-    pred_primal = pred.x
-    target_primal = target.x
-    pred_fdata = pred.dx
-    target_fdata = target.dx
-    T = eltype(pred_primal)
-
-    # Default epsilon values
-    eps_num_val = eps_num === nothing ? T(1e-5) : T(eps_num)
-    eps_denom_val = eps_denom === nothing ? T(1e-5) : T(eps_denom)
-
-    # Forward pass
-    output = _ncc_loss_3d(pred_primal, target_primal, kernel_size, eps_num_val, eps_denom_val)
-
-    output_fdata = similar(output)
-    fill!(output_fdata, zero(T))
-
-    function ncc_loss_pullback(_rdata)
-        _∇ncc_loss_3d!(pred_fdata, target_fdata, output_fdata, pred_primal, target_primal,
-                       kernel_size, eps_num_val, eps_denom_val)
-        return NoRData(), NoRData(), NoRData()
-    end
-
-    return CoDual(output, output_fdata), ncc_loss_pullback
-end

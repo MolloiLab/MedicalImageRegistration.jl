@@ -1,10 +1,8 @@
-# Test grid_sample on GPU (Metal) with Mooncake AD
+# Test grid_sample on GPU (Metal)
 
 using Test
 using MedicalImageRegistration
 using StableRNGs
-import Mooncake
-import Mooncake: CoDual, NoFData, NoRData
 
 # Include test helpers for conditional GPU testing
 include("test_helpers.jl")
@@ -177,7 +175,7 @@ end
 # ============================================================================
 
 @testset "grid_sample 2D gradients" begin
-    @testset "Mooncake rrule!! on CPU" begin
+    @testset "Gradient on CPU" begin
         input_cpu = rand(StableRNG(300), Float32, 8, 8, 1, 1)
         grid_cpu = create_identity_grid_2d(8, 8, 1, Float32)
 
@@ -186,12 +184,12 @@ end
         grid_fdata = zeros(Float32, size(grid_cpu))
 
         # Create CoDuals
-        input_codual = CoDual(input_cpu, input_fdata)
-        grid_codual = CoDual(grid_cpu, grid_fdata)
-        fn_codual = CoDual(grid_sample, NoFData())
+        input_codual = Both(input_cpu, input_fdata)
+        grid_codual = Both(grid_cpu, grid_fdata)
+        fn_codual = Both(grid_sample, nothing)
 
         # Forward pass through rrule!!
-        output_codual, pullback = Mooncake.rrule!!(fn_codual, input_codual, grid_codual)
+        output_codual, pullback = with_way_back(fn_codual, input_codual, grid_codual)
 
         @test size(output_codual.x) == (8, 8, 1, 1)
 
@@ -199,7 +197,7 @@ end
         output_codual.dx .= 1.0f0
 
         # Run pullback
-        pullback(NoRData())
+        pullback()
 
         # Check gradients are non-zero
         @test any(input_fdata .!= 0)
@@ -207,7 +205,7 @@ end
     end
 
     if METAL_AVAILABLE
-        @testset "Mooncake rrule!! on Metal" begin
+        @testset "Gradient on Metal" begin
             input_cpu = rand(StableRNG(301), Float32, 8, 8, 1, 1)
             grid_cpu = create_identity_grid_2d(8, 8, 1, Float32)
 
@@ -219,12 +217,12 @@ end
             grid_fdata = Metal.zeros(Float32, size(grid_mtl))
 
             # Create CoDuals
-            input_codual = CoDual(input_mtl, input_fdata)
-            grid_codual = CoDual(grid_mtl, grid_fdata)
-            fn_codual = CoDual(grid_sample, NoFData())
+            input_codual = Both(input_mtl, input_fdata)
+            grid_codual = Both(grid_mtl, grid_fdata)
+            fn_codual = Both(grid_sample, nothing)
 
             # Forward pass
-            output_codual, pullback = Mooncake.rrule!!(fn_codual, input_codual, grid_codual)
+            output_codual, pullback = with_way_back(fn_codual, input_codual, grid_codual)
 
             @test output_codual.x isa MtlArray
             @test size(output_codual.x) == (8, 8, 1, 1)
@@ -233,7 +231,7 @@ end
             output_codual.dx .= 1.0f0
 
             # Run pullback
-            pullback(NoRData())
+            pullback()
 
             # Gradients should be non-zero
             @test any(Array(input_fdata) .!= 0)
@@ -267,13 +265,13 @@ end
         input_fdata = zeros(Float32, size(input_cpu))
         grid_fdata = zeros(Float32, size(grid_cpu))
 
-        input_codual = CoDual(input_cpu, input_fdata)
-        grid_codual = CoDual(grid_cpu, grid_fdata)
-        fn_codual = CoDual(grid_sample, NoFData())
+        input_codual = Both(input_cpu, input_fdata)
+        grid_codual = Both(grid_cpu, grid_fdata)
+        fn_codual = Both(grid_sample, nothing)
 
-        output_codual, pullback = Mooncake.rrule!!(fn_codual, input_codual, grid_codual)
+        output_codual, pullback = with_way_back(fn_codual, input_codual, grid_codual)
         output_codual.dx .= 1.0f0
-        pullback(NoRData())
+        pullback()
 
         analytical_grad = input_fdata[test_i, test_j, 1, 1]
 
@@ -306,13 +304,13 @@ end
         input_fdata = zeros(Float32, size(input_cpu))
         grid_fdata = zeros(Float32, size(grid_cpu))
 
-        input_codual = CoDual(input_cpu, input_fdata)
-        grid_codual = CoDual(grid_cpu, grid_fdata)
-        fn_codual = CoDual(grid_sample, NoFData())
+        input_codual = Both(input_cpu, input_fdata)
+        grid_codual = Both(grid_cpu, grid_fdata)
+        fn_codual = Both(grid_sample, nothing)
 
-        output_codual, pullback = Mooncake.rrule!!(fn_codual, input_codual, grid_codual)
+        output_codual, pullback = with_way_back(fn_codual, input_codual, grid_codual)
         output_codual.dx .= 1.0f0
-        pullback(NoRData())
+        pullback()
 
         analytical_grad = grid_fdata[test_coord, test_i, test_j, 1]
 
@@ -322,7 +320,7 @@ end
 
 @testset "grid_sample 3D gradients" begin
     if METAL_AVAILABLE
-        @testset "Mooncake rrule!! on Metal 3D" begin
+        @testset "Gradient on Metal 3D" begin
             input_cpu = rand(StableRNG(400), Float32, 4, 4, 4, 1, 1)
             grid_cpu = create_identity_grid_3d(4, 4, 4, 1, Float32)
 
@@ -332,17 +330,17 @@ end
             input_fdata = Metal.zeros(Float32, size(input_mtl))
             grid_fdata = Metal.zeros(Float32, size(grid_mtl))
 
-            input_codual = CoDual(input_mtl, input_fdata)
-            grid_codual = CoDual(grid_mtl, grid_fdata)
-            fn_codual = CoDual(grid_sample, NoFData())
+            input_codual = Both(input_mtl, input_fdata)
+            grid_codual = Both(grid_mtl, grid_fdata)
+            fn_codual = Both(grid_sample, nothing)
 
-            output_codual, pullback = Mooncake.rrule!!(fn_codual, input_codual, grid_codual)
+            output_codual, pullback = with_way_back(fn_codual, input_codual, grid_codual)
 
             @test output_codual.x isa MtlArray
             @test size(output_codual.x) == (4, 4, 4, 1, 1)
 
             output_codual.dx .= 1.0f0
-            pullback(NoRData())
+            pullback()
 
             @test any(Array(input_fdata) .!= 0)
             @test any(Array(grid_fdata) .!= 0)
@@ -369,13 +367,13 @@ end
         input_fdata = zeros(Float32, size(input_cpu))
         grid_fdata = zeros(Float32, size(grid_cpu))
 
-        input_codual = CoDual(input_cpu, input_fdata)
-        grid_codual = CoDual(grid_cpu, grid_fdata)
-        fn_codual = CoDual(grid_sample, NoFData())
+        input_codual = Both(input_cpu, input_fdata)
+        grid_codual = Both(grid_cpu, grid_fdata)
+        fn_codual = Both(grid_sample, nothing)
 
-        output_codual, pullback = Mooncake.rrule!!(fn_codual, input_codual, grid_codual)
+        output_codual, pullback = with_way_back(fn_codual, input_codual, grid_codual)
         output_codual.dx .= 1.0f0
-        pullback(NoRData())
+        pullback()
 
         analytical_grad = input_fdata[test_i, test_j, test_k, 1, 1]
 
@@ -530,7 +528,7 @@ end
 end
 
 @testset "grid_sample nearest gradients (should be zero)" begin
-    @testset "Mooncake rrule!! nearest returns zero gradients" begin
+    @testset "Gradient nearest returns zero gradients" begin
         input_cpu = rand(StableRNG(800), Float32, 8, 8, 1, 1)
         grid_cpu = create_identity_grid_2d(8, 8, 1, Float32)
 
@@ -539,12 +537,12 @@ end
         grid_fdata = zeros(Float32, size(grid_cpu))
 
         # Create CoDuals
-        input_codual = CoDual(input_cpu, input_fdata)
-        grid_codual = CoDual(grid_cpu, grid_fdata)
-        fn_codual = CoDual(grid_sample, NoFData())
+        input_codual = Both(input_cpu, input_fdata)
+        grid_codual = Both(grid_cpu, grid_fdata)
+        fn_codual = Both(grid_sample, nothing)
 
         # Forward pass through rrule!! with interpolation=:nearest
-        output_codual, pullback = Mooncake.rrule!!(fn_codual, input_codual, grid_codual; interpolation=:nearest)
+        output_codual, pullback = with_way_back(fn_codual, input_codual, grid_codual; interpolation=:nearest)
 
         @test size(output_codual.x) == (8, 8, 1, 1)
 
@@ -552,7 +550,7 @@ end
         output_codual.dx .= 1.0f0
 
         # Run pullback
-        pullback(NoRData())
+        pullback()
 
         # Gradients should remain zero for nearest-neighbor (non-differentiable)
         @test all(input_fdata .== 0)
@@ -560,7 +558,7 @@ end
     end
 
     if METAL_AVAILABLE
-        @testset "Mooncake rrule!! nearest on Metal returns zero gradients" begin
+        @testset "Gradient nearest on Metal returns zero gradients" begin
             input_cpu = rand(StableRNG(810), Float32, 8, 8, 1, 1)
             grid_cpu = create_identity_grid_2d(8, 8, 1, Float32)
 
@@ -570,16 +568,16 @@ end
             input_fdata = Metal.zeros(Float32, size(input_mtl))
             grid_fdata = Metal.zeros(Float32, size(grid_mtl))
 
-            input_codual = CoDual(input_mtl, input_fdata)
-            grid_codual = CoDual(grid_mtl, grid_fdata)
-            fn_codual = CoDual(grid_sample, NoFData())
+            input_codual = Both(input_mtl, input_fdata)
+            grid_codual = Both(grid_mtl, grid_fdata)
+            fn_codual = Both(grid_sample, nothing)
 
-            output_codual, pullback = Mooncake.rrule!!(fn_codual, input_codual, grid_codual; interpolation=:nearest)
+            output_codual, pullback = with_way_back(fn_codual, input_codual, grid_codual; interpolation=:nearest)
 
             @test output_codual.x isa MtlArray
 
             output_codual.dx .= 1.0f0
-            pullback(NoRData())
+            pullback()
 
             # Gradients should be zero
             @test all(Array(input_fdata) .== 0)

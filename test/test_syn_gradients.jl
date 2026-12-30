@@ -35,7 +35,7 @@ const MIR = MedicalImageRegistration
     # The bins span the images' own extremes, which are held fixed here: the range itself is not differentiated.
     @testset "$f" for f in (mi_loss, nmi_loss)
         g, k = zero(x), zero(y)
-        MIR._loss_backward!(g, k, [1.0], x, y, f)
+        MIR._pull!(f, g, k, x, y)
         still(im, d) = (d[argmax(im)] = 0; d[argmin(im)] = 0; d)
         ds = [(still(x, smooth(randn(rng, n..., 1, 1))), still(y, smooth(randn(rng, n..., 1, 1)))) for _ in 1:8]
         agree([dot(g, d[1]) for d in ds], [(sum(f(x .+ h .* d[1], y)) - sum(f(x .- h .* d[1], y))) / 2h for d in ds]; rtol=1e-2)

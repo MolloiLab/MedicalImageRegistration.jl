@@ -85,4 +85,16 @@ end
         @test 2count((carried .> 0) .& (ls .> 0)) / (count(>(0), carried) + count(>(0), ls)) > 0.93
         @test size(transform_image(reg, moving, static)) == size(ls)
     end
+    @testset "a loss of the user: $name" for (name, loss, most) in (
+            ("mean square", (m, s) -> sum(abs2, m .- s) / length(m), 2.0),
+            ("local correlation", ncc_loss, 3.0))
+        for D in (@isdefined(DEVICES) ? DEVICES : [Array])
+            on(p) = PhysicalImage(D(p.data); spacing=p.spacing)
+            seconds = @elapsed reg = register_anatomy(on(moving), on(static); loss)
+            e = error_mm(reg)
+            println("  ", name, " on ", D, ": ", round(e, digits=2), " mm after, ", round(seconds, digits=1), " s with compilation")
+            @test e < most
+            @test minimum(volume_change(reg)) > 0
+        end
+    end
 end

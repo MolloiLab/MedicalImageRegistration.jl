@@ -1,5 +1,5 @@
 # High-level clinical registration API for MedicalImageRegistration.jl
-# GPU-first architecture with AK.foreachindex + Mooncake rrule!!
+# One plain loop body per operation, on the CPU and the GPU (loops.jl)
 #
 # Provides a simple interface for clinical CT registration workflow:
 # 1. PREPROCESS: Align centers of mass, crop to overlap, resample
@@ -76,7 +76,7 @@ medical CT imaging with potentially different resolutions, FOVs, and contrast ag
 
 ## Registration
 - `registration_resolution::Real=2.0`: Isotropic resolution (mm) for registration
-- `loss_fn::Function=mi_loss`: Loss function (mi_loss for multi-modal, mse_loss for same-modality)
+- `loss_fn=mi_loss`: Loss function (mi_loss for multi-modal, mse_loss for same-modality)
 - `preserve_hu::Bool=true`: Use nearest-neighbor for final output to preserve exact HU values
 - `registration_type::Symbol=:affine`: Registration type (:affine or :syn)
 - `affine_scales::Tuple=(4, 2, 1)`: Multi-resolution scales for affine
@@ -158,7 +158,7 @@ function register_clinical(
     com_threshold::Real=T(-200),
     # Registration options
     registration_resolution::Real=T(2),
-    loss_fn::Function=mi_loss,
+    loss_fn=mi_loss,
     preserve_hu::Bool=true,
     registration_type::Symbol=:affine,
     affine_scales::Tuple{Vararg{Int}}=(4, 2, 1),
@@ -282,7 +282,7 @@ function register_clinical(
 
     # Compute initial MI (before registration)
     mi_before_arr = mi_loss(moving_for_registration.data, static_for_registration.data)
-    metrics[:mi_before] = -AK.reduce(+, mi_before_arr; init=zero(T))
+    metrics[:mi_before] = -_total(mi_before_arr)
 
     if verbose
         println("  Initial MI: $(round(metrics[:mi_before], digits=4))")
@@ -384,7 +384,7 @@ function register_clinical(
     end
 
     mi_after_arr = mi_loss(moved_lowres.data, static_for_registration.data)
-    metrics[:mi_after] = -AK.reduce(+, mi_after_arr; init=zero(T))
+    metrics[:mi_after] = -_total(mi_after_arr)
     metrics[:mi_improvement] = metrics[:mi_after] - metrics[:mi_before]
 
     if verbose
@@ -418,7 +418,7 @@ function register_clinical(
     com_threshold::Real=T(-200),
     # Registration options
     registration_resolution::Real=T(2),
-    loss_fn::Function=mi_loss,
+    loss_fn=mi_loss,
     preserve_hu::Bool=true,
     registration_type::Symbol=:affine,
     affine_scales::Tuple{Vararg{Int}}=(4, 2, 1),
@@ -522,7 +522,7 @@ function register_clinical(
     end
 
     mi_before_arr = mi_loss(moving_for_registration.data, static_for_registration.data)
-    metrics[:mi_before] = -AK.reduce(+, mi_before_arr; init=zero(T))
+    metrics[:mi_before] = -_total(mi_before_arr)
 
     if verbose
         println("  Initial MI: $(round(metrics[:mi_before], digits=4))")
@@ -600,7 +600,7 @@ function register_clinical(
     end
 
     mi_after_arr = mi_loss(moved_lowres.data, static_for_registration.data)
-    metrics[:mi_after] = -AK.reduce(+, mi_after_arr; init=zero(T))
+    metrics[:mi_after] = -_total(mi_after_arr)
     metrics[:mi_improvement] = metrics[:mi_after] - metrics[:mi_before]
 
     if verbose
@@ -628,7 +628,7 @@ function _register_at_resolution(
     moving::PhysicalImage{T, 5},
     static::PhysicalImage{T, 5};
     registration_type::Symbol,
-    loss_fn::Function,
+    loss_fn,
     affine_scales::Tuple,
     affine_iterations::Tuple,
     syn_scales::Tuple,
@@ -665,7 +665,7 @@ function _register_at_resolution_2d(
     moving::PhysicalImage{T, 4},
     static::PhysicalImage{T, 4};
     registration_type::Symbol,
-    loss_fn::Function,
+    loss_fn,
     affine_scales::Tuple,
     affine_iterations::Tuple,
     learning_rate::T,
@@ -695,7 +695,7 @@ function _register_affine_3d(
     static::AbstractArray{T,5};
     scales::Tuple,
     iterations::Tuple,
-    loss_fn::Function,
+    loss_fn,
     learning_rate::T,
     verbose::Bool
 ) where T
@@ -737,7 +737,7 @@ function _register_affine_2d(
     static::AbstractArray{T,4};
     scales::Tuple,
     iterations::Tuple,
-    loss_fn::Function,
+    loss_fn,
     learning_rate::T,
     verbose::Bool
 ) where T
@@ -778,7 +778,7 @@ function _register_syn_3d(
     static::AbstractArray{T,5};
     scales::Tuple,
     iterations::Tuple,
-    loss_fn::Function,
+    loss_fn,
     learning_rate::T,
     compute_inverse::Bool,
     verbose::Bool
@@ -821,7 +821,7 @@ function _resample_physical_to_size(
     C, N = size(img.data, 4), size(img.data, 5)
 
     # Create identity affine
-    theta = similar(img.data, 3, 4, N)
+    theta = _new(img.data, 3, 4, N)
     _fill_identity_affine_clinical_3d!(theta)
 
     # Generate grid and sample
@@ -840,7 +840,7 @@ function _resample_physical_to_size(
     C, N = size(img.data, 3), size(img.data, 4)
 
     # Create identity affine
-    theta = similar(img.data, 2, 3, N)
+    theta = _new(img.data, 2, 3, N)
     _fill_identity_affine_clinical_2d!(theta)
 
     # Generate grid and sample
@@ -882,9 +882,9 @@ function _create_identity_grid_clinical(shape::NTuple{3,Int}, reference::Abstrac
     X, Y, Z = shape
     N = size(reference, 5)
 
-    grid = similar(reference, 3, X, Y, Z, N)
+    grid = _new(reference, 3, X, Y, Z, N)
 
-    AK.foreachindex(grid) do idx
+    _each(grid) do idx
         d, i, j, k, n = _linear_to_cartesian_5d_clinical(idx, X, Y, Z)
 
         x_norm = T(2) * (T(i) - one(T)) / T(max(X - 1, 1)) - one(T)
@@ -907,9 +907,9 @@ function _create_identity_grid_clinical_2d(shape::NTuple{2,Int}, reference::Abst
     X, Y = shape
     N = size(reference, 4)
 
-    grid = similar(reference, 2, X, Y, N)
+    grid = _new(reference, 2, X, Y, N)
 
-    AK.foreachindex(grid) do idx
+    _each(grid) do idx
         d, i, j, n = _linear_to_cartesian_4d_clinical(idx, X, Y)
 
         x_norm = T(2) * (T(i) - one(T)) / T(max(X - 1, 1)) - one(T)
@@ -936,9 +936,9 @@ function _compute_displacement_from_grid(
     id_grid::AbstractArray{T,5}
 ) where T
     _, X, Y, Z, N = size(grid)
-    disp = similar(grid, X, Y, Z, 3, N)
+    disp = _new(grid, X, Y, Z, 3, N)
 
-    AK.foreachindex(disp) do idx
+    _each(disp) do idx
         i, j, k, d, n = _linear_to_cartesian_5d_disp_clinical(idx, X, Y, Z)
         @inbounds disp[idx] = grid[d, i, j, k, n] - id_grid[d, i, j, k, n]
     end
@@ -951,9 +951,9 @@ function _compute_displacement_from_grid_2d(
     id_grid::AbstractArray{T,4}
 ) where T
     _, X, Y, N = size(grid)
-    disp = similar(grid, X, Y, 2, N)
+    disp = _new(grid, X, Y, 2, N)
 
-    AK.foreachindex(disp) do idx
+    _each(disp) do idx
         i, j, d, n = _linear_to_cartesian_4d_disp_clinical(idx, X, Y)
         @inbounds disp[idx] = grid[d, i, j, n] - id_grid[d, i, j, n]
     end
@@ -987,12 +987,12 @@ end
 function _create_displaced_grid_2d_clinical(disp::AbstractArray{T,4}) where T
     X, Y, D, N = size(disp)
 
-    grid = similar(disp, 2, X, Y, N)
+    grid = _new(disp, 2, X, Y, N)
 
     norm_x = T(2) / T(max(X - 1, 1))
     norm_y = T(2) / T(max(Y - 1, 1))
 
-    AK.foreachindex(grid) do idx
+    _each(grid) do idx
         d, i, j, n = _linear_to_cartesian_4d_clinical(idx, X, Y)
 
         if d == 1

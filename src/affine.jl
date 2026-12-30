@@ -1,6 +1,5 @@
-# GPU-accelerated affine registration with Mooncake AD support
+# GPU-accelerated affine registration
 # Uses AcceleratedKernels.jl for cross-platform GPU execution
-# Dependencies imported by parent module: AK, Mooncake, CoDual, NoFData, NoRData, @is_primitive, MinimalCtx
 
 # ============================================================================
 # GPU-Compatible Identity Affine Generator
@@ -20,7 +19,7 @@ function _identity_affine_2d(::Type{T}, N::Int, image::AbstractArray) where T
         theta_cpu[2, 2, n] = one(T)
     end
     # Transfer to same device as image
-    theta = similar(image, 2, 3, N)
+    theta = _new(image, 2, 3, N)
     copyto!(theta, theta_cpu)
     return theta
 end
@@ -40,7 +39,7 @@ function _identity_affine_3d(::Type{T}, N::Int, image::AbstractArray) where T
         theta_cpu[3, 3, n] = one(T)
     end
     # Transfer to same device as image
-    theta = similar(image, 3, 4, N)
+    theta = _new(image, 3, 4, N)
     copyto!(theta, theta_cpu)
     return theta
 end
@@ -53,7 +52,6 @@ end
     _resample_image(image::AbstractArray{T}, scale::Int; align_corners=true) where T
 
 Downsample an image by a factor of `scale` using bilinear/trilinear interpolation.
-GPU-compatible using AK.foreachindex.
 """
 function _resample_image(
     image::AbstractArray{T,4},
@@ -202,7 +200,6 @@ end
                         with_zoom, with_shear; padding_mode, align_corners)
 
 Compute gradients for all parameters by chaining pullbacks manually.
-This avoids issues with Mooncake's autodiff through complex operations.
 
 The chain is:
 1. loss ← moved (we have d_moved from loss backward)
@@ -241,7 +238,7 @@ function _compute_gradients!(
     # Step 1: Backward through grid_sample to get d_grid
     # d_moved is already provided (from loss backward)
     # We need d_grid (don't need d_moving since moving is fixed)
-    d_grid = similar(grid)
+    d_grid = _new(grid)
     fill!(d_grid, zero(T))
 
     if is_3d
@@ -251,7 +248,7 @@ function _compute_gradients!(
     end
 
     # Step 2: Backward through affine_grid to get d_theta
-    d_theta = similar(theta)
+    d_theta = _new(theta)
     fill!(d_theta, zero(T))
 
     if is_3d
@@ -291,207 +288,8 @@ function _compute_gradients!(
     return nothing
 end
 
-"""
-    _compute_loss_and_gradient!(d_moved, moved, static, loss_fn)
-
-Compute loss and gradient of loss w.r.t. moved image.
-Returns the loss value (as scalar on CPU).
-
-Dispatches to the correct backward pass based on the loss function:
-- mse_loss: uses _∇mse_loss!
-- mi_loss: uses _∇mi_loss!
-- nmi_loss: uses _∇nmi_loss!
-- ncc_loss: uses _∇ncc_loss_3d!
-- dice_loss: uses _∇dice_score! (through dice_score backward)
-"""
-function _compute_loss_and_gradient!(
-    d_moved::AbstractArray{T},
-    moved::AbstractArray{T},
-    static::AbstractArray{T},
-    loss_fn::Function
-) where T
-    # Forward pass for loss
-    loss_arr = loss_fn(moved, static)
-
-    # Create upstream gradient (d_loss = 1)
-    d_loss_arr = similar(loss_arr)
-    fill!(d_loss_arr, one(T))
-
-    # Dispatch to correct backward pass based on loss function
-    d_static_dummy = similar(static)
-    fill!(d_static_dummy, zero(T))
-
-    _loss_backward!(d_moved, d_static_dummy, d_loss_arr, moved, static, loss_fn)
-
-    # Extract scalar loss value using GPU-compatible reduction
-    loss_val = AK.reduce(+, loss_arr; init=zero(T))
-    return loss_val
-end
-
-# ============================================================================
-# Loss-specific backward dispatching
-# ============================================================================
-
-# MSE loss backward
-function _loss_backward!(
-    d_moved::AbstractArray{T},
-    d_static::AbstractArray{T},
-    d_loss_arr::AbstractArray{T},
-    moved::AbstractArray{T},
-    static::AbstractArray{T},
-    ::typeof(mse_loss)
-) where T
-    _∇mse_loss!(d_moved, d_static, d_loss_arr, moved, static)
-    return nothing
-end
-
-# MI loss backward
-function _loss_backward!(
-    d_moved::AbstractArray{T},
-    d_static::AbstractArray{T},
-    d_loss_arr::AbstractArray{T},
-    moved::AbstractArray{T},
-    static::AbstractArray{T},
-    ::typeof(mi_loss)
-) where T
-    # Compute min/max and bin_width (same as forward pass)
-    m_min, m_max = _get_minmax(moved)
-    s_min, s_max = _get_minmax(static)
-    min_val = min(m_min, s_min)
-    max_val = max(m_max, s_max)
-
-    range_val = max_val - min_val
-    eps = T(1e-10)
-    if range_val < eps
-        range_val = one(T)
-    end
-
-    num_bins = 64
-    sigma = one(T)
-    bin_width = range_val / T(num_bins)
-
-    _∇mi_loss!(d_moved, d_static, d_loss_arr, moved, static, num_bins, sigma, min_val, bin_width)
-    return nothing
-end
-
-# NMI loss backward
-function _loss_backward!(
-    d_moved::AbstractArray{T},
-    d_static::AbstractArray{T},
-    d_loss_arr::AbstractArray{T},
-    moved::AbstractArray{T},
-    static::AbstractArray{T},
-    ::typeof(nmi_loss)
-) where T
-    m_min, m_max = _get_minmax(moved)
-    s_min, s_max = _get_minmax(static)
-    min_val = min(m_min, s_min)
-    max_val = max(m_max, s_max)
-
-    range_val = max_val - min_val
-    eps = T(1e-10)
-    if range_val < eps
-        range_val = one(T)
-    end
-
-    num_bins = 64
-    sigma = one(T)
-    bin_width = range_val / T(num_bins)
-
-    _∇nmi_loss!(d_moved, d_static, d_loss_arr, moved, static, num_bins, sigma, min_val, bin_width)
-    return nothing
-end
-
-# NCC loss backward (3D only)
-function _loss_backward!(
-    d_moved::AbstractArray{T,5},
-    d_static::AbstractArray{T,5},
-    d_loss_arr::AbstractArray{T},
-    moved::AbstractArray{T,5},
-    static::AbstractArray{T,5},
-    ::typeof(ncc_loss)
-) where T
-    kernel_size = 7
-    eps_num = T(1e-5)
-    eps_denom = T(1e-5)
-    _∇ncc_loss_3d!(d_moved, d_static, d_loss_arr, moved, static, kernel_size, eps_num, eps_denom)
-    return nothing
-end
-
-# Dice loss backward (4D)
-function _loss_backward!(
-    d_moved::AbstractArray{T,4},
-    d_static::AbstractArray{T,4},
-    d_loss_arr::AbstractArray{T},
-    moved::AbstractArray{T,4},
-    static::AbstractArray{T,4},
-    ::typeof(dice_loss)
-) where T
-    # dice_loss = 1 - dice_score, so gradient is negated
-    inter = similar(moved)
-    union_arr = similar(moved)
-    AK.foreachindex(moved) do idx
-        p = @inbounds moved[idx]
-        t = @inbounds static[idx]
-        @inbounds inter[idx] = p * t
-        @inbounds union_arr[idx] = p + t
-    end
-    inter_sum = AK.reduce(+, inter; init=zero(T))
-    union_sum = AK.reduce(+, union_arr; init=zero(T))
-
-    # Negate d_loss_arr for dice_loss = 1 - dice_score
-    neg_d_loss = similar(d_loss_arr)
-    AK.foreachindex(neg_d_loss) do idx
-        @inbounds neg_d_loss[idx] = -d_loss_arr[idx]
-    end
-
-    _∇dice_score!(d_moved, d_static, neg_d_loss, moved, static, inter_sum, union_sum)
-    return nothing
-end
-
-# Dice loss backward (5D)
-function _loss_backward!(
-    d_moved::AbstractArray{T,5},
-    d_static::AbstractArray{T,5},
-    d_loss_arr::AbstractArray{T},
-    moved::AbstractArray{T,5},
-    static::AbstractArray{T,5},
-    ::typeof(dice_loss)
-) where T
-    inter = similar(moved)
-    union_arr = similar(moved)
-    AK.foreachindex(moved) do idx
-        p = @inbounds moved[idx]
-        t = @inbounds static[idx]
-        @inbounds inter[idx] = p * t
-        @inbounds union_arr[idx] = p + t
-    end
-    inter_sum = AK.reduce(+, inter; init=zero(T))
-    union_sum = AK.reduce(+, union_arr; init=zero(T))
-
-    neg_d_loss = similar(d_loss_arr)
-    AK.foreachindex(neg_d_loss) do idx
-        @inbounds neg_d_loss[idx] = -d_loss_arr[idx]
-    end
-
-    _∇dice_score!(d_moved, d_static, neg_d_loss, moved, static, inter_sum, union_sum)
-    return nothing
-end
-
-# Generic fallback: use MSE gradient as approximation
-# This is better than crashing, but logs a warning
-function _loss_backward!(
-    d_moved::AbstractArray{T},
-    d_static::AbstractArray{T},
-    d_loss_arr::AbstractArray{T},
-    moved::AbstractArray{T},
-    static::AbstractArray{T},
-    loss_fn::Function
-) where T
-    @warn "No specific backward pass for $(loss_fn). Using MSE gradient as fallback." maxlog=1
-    _∇mse_loss!(d_moved, d_static, d_loss_arr, moved, static)
-    return nothing
-end
+"The loss, and its gradient with respect to the moved image added to `d_moved`, for any loss (see `loss_and_gradient`)."
+_compute_loss_and_gradient!(d_moved, moved, static, loss_fn) = _pull!(loss_fn, d_moved, nothing, moved, static)
 
 # ============================================================================
 # Adam Optimizer (GPU-compatible)
@@ -507,9 +305,9 @@ mutable struct AdamState{T, A<:AbstractArray{T}}
 end
 
 function _init_adam(param::AbstractArray{T}; beta1::T=T(0.9), beta2::T=T(0.999), eps::T=T(1e-8)) where T
-    m = similar(param)
+    m = _new(param)
     fill!(m, zero(T))
-    v = similar(param)
+    v = _new(param)
     fill!(v, zero(T))
     return AdamState{T, typeof(m)}(m, v, 0, beta1, beta2, eps)
 end
@@ -527,7 +325,7 @@ function _adam_step!(param::AbstractArray{T}, grad::AbstractArray{T}, state::Ada
     m_arr = state.m
     v_arr = state.v
 
-    AK.foreachindex(param) do idx
+    _each(param) do idx
         g = @inbounds grad[idx]
         m_old = @inbounds m_arr[idx]
         v_old = @inbounds v_arr[idx]
@@ -573,7 +371,7 @@ function fit!(
     reg::AffineRegistration{T},
     moving::AbstractArray{T},
     static::AbstractArray{T};
-    loss_fn::Function=mse_loss,
+    loss_fn=mse_loss,
     verbose::Bool=true
 ) where T
     # Validate dimensions
@@ -598,10 +396,10 @@ function fit!(
     adam_s = _init_adam(reg.shear)
 
     # Pre-allocate gradient buffers
-    d_translation = similar(reg.translation)
-    d_rotation = similar(reg.rotation)
-    d_zoom = similar(reg.zoom)
-    d_shear = similar(reg.shear)
+    d_translation = _new(reg.translation)
+    d_rotation = _new(reg.rotation)
+    d_zoom = _new(reg.zoom)
+    d_shear = _new(reg.shear)
 
     # Clear loss history
     empty!(reg.loss_history)
@@ -623,7 +421,7 @@ function fit!(
         end
 
         # Pre-allocate d_moved for this resolution
-        d_moved = similar(static_small)
+        d_moved = _new(static_small)
 
         # Optimization loop at this scale
         for iter in 1:iters
@@ -707,7 +505,7 @@ function register(
     reg::AffineRegistration{T},
     moving::AbstractArray{T},
     static::AbstractArray{T};
-    loss_fn::Function=mse_loss,
+    loss_fn=mse_loss,
     verbose::Bool=true,
     reset_params::Bool=true,
     final_interpolation::Symbol=:bilinear

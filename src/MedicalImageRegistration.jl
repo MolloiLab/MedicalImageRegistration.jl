@@ -1,14 +1,15 @@
 module MedicalImageRegistration
 
 # GPU-first image registration for Julia
-# Architecture: AcceleratedKernels.jl + Mooncake rrule!!
-# No CPU fallbacks. No nested for loops.
+# One plain loop body per operation, run by AcceleratedKernels.jl; gradients by Enzyme.jl
 
 # Dependencies
 import AcceleratedKernels as AK
-import Mooncake
-import Mooncake: CoDual, NoFData, NoRData, @is_primitive, MinimalCtx
 using Atomix
+using Enzyme: Enzyme, EnzymeRules, Annotation, Active, Const, Duplicated, Reverse, ReverseWithPrimal
+
+# How every loop runs, and how Enzyme goes back through it
+include("loops.jl")
 
 # Core operations
 include("grid_sample.jl")
@@ -34,6 +35,9 @@ include("syn.jl")
 # Contrast CT to CT without contrast, by anatomy, in mm
 include("anatomy.jl")
 
+# Gradients: Enzyme rules, and the gradient of any loss
+include("gradients.jl")
+
 # High-level clinical registration workflow
 include("clinical.jl")
 
@@ -42,7 +46,7 @@ export grid_sample
 export affine_grid
 export compose_affine
 export mse_loss, dice_loss, dice_score, ncc_loss
-export mi_loss, nmi_loss
+export mi_loss, nmi_loss, loss_and_gradient
 
 # Exports - Physical coordinates
 export PhysicalImage

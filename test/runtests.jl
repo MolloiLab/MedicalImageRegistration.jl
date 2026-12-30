@@ -6,6 +6,9 @@ using Random
 include("test_syn_gradients.jl")
 include("test_anatomy.jl")
 
+# Gradients by Enzyme: against finite differences, and on the graphics card against the CPU
+include("test_enzyme.jl")
+
 # Check if PythonCall and torch are available for parity testing
 const PYTHON_AVAILABLE = try
     using PythonCall

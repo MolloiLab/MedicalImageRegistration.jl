@@ -21,18 +21,6 @@ struct _Plain end    # the array belongs to this thread
 @inline _add!(::_Atomic, a, i, x) = (Atomix.@atomic a[i] += x; nothing)
 @inline _add!(::_Plain, a, i, x) = (@inbounds a[i] += x; nothing)
 
-# f(i) for i in 1:n on the device of `like`, which must hold at least n numbers
-_each(f::F, n::Int, like::AbstractArray) where {F} = AK.foreachindex(f, view(like, 1:n))
-function _each(f::F, n::Int, ::Array) where {F}
-    parts = min(Threads.nthreads(), n)
-    parts == 1 && return foreach(f, 1:n)
-    @sync for t in 1:parts
-        Threads.@spawn for i in (((t - 1) * n) ÷ parts + 1):((t * n) ÷ parts)
-            f(i)
-        end
-    end
-end
-
 # f(mode, target, index) for every index in 1:n, where f may add anywhere into target
 function _each_adding!(f::F, target::AbstractArray, own, n::Int, like=target) where {F}
     _each(i -> f(_Atomic(), target, i), n, like)
@@ -57,7 +45,7 @@ function _each_adding!(f::F, target::Array, own::Vector{<:Array}, n::Int, like=t
     end
     return target
 end
-_own(a::Array) = [similar(a) for _ in 1:Threads.nthreads()]
+_own(a::Array) = [_new(a) for _ in 1:Threads.nthreads()]
 _own(a::AbstractArray) = nothing
 
 @inline _mix(a::T, b::T, w) where {T<:Tuple} = map((p, q) -> muladd(w, q - p, p), a, b)
@@ -125,7 +113,7 @@ One level of a scan: channel 1 the image, clipped to `window` and scaled to 0..1
 the voxel it fills. Each level voxel is the mean over its own extent, so thin slices are averaged and thick slices interpolated.
 """
 function _level(img::AbstractArray{T,3}, lab, channel_of, ::Val{C}, from::_Grid{T}, to::_Grid{T}, window) where {T,C}
-    out = similar(img, T, C, to.n...)
+    out = _new(img, T, C, to.n...)
     sub = ntuple(d -> max(1, round(Int, to.mm[d] / from.mm[d])), 3)
     lo, scale = T(window[1]), one(T) / T(window[2] - window[1])
     share = one(T) / prod(sub)
@@ -248,17 +236,21 @@ end
 # The one loop over the voxels
 # ============================================================================
 
+"A voxel of the static level (index from 1): where it lies among the nodes, and where it goes in the moving level, both from 0."
+@inline function _where(idx, u, ns, nu, to_nodes, step, B::NTuple{12,T}) where {T}
+    p = to_nodes .+ T.(_ijk(idx, ns[1], ns[2])) .* step
+    z = p .+ _value(u, nu, p, Val(3))
+    return p, (B[1] * z[1] + B[2] * z[2] + B[3] * z[3] + B[4], B[5] * z[1] + B[6] * z[2] + B[7] * z[3] + B[8], B[9] * z[1] + B[10] * z[2] + B[11] * z[3] + B[12])
+end
+@inline _within(q, n) = q[1] >= 0 && q[2] >= 0 && q[3] >= 0 && q[1] <= n[1] - 1 && q[2] <= n[2] - 1 && q[3] <= n[3] - 1
+
 """
 Loss at one voxel of the static level and its force on the nodes: sample the motion, go through the affine map into the moving level,
 sample every channel with its slopes, compare. Voxels that leave the moving scan do not count.
 """
 @inline function _voxel!(mode, f, idx, S, M, u, ns::NTuple{3,Int}, nm::NTuple{3,Int}, nu::NTuple{3,Int}, to_nodes, step, B::NTuple{12,T}, w::NTuple{C,T}, focus, nf) where {T,C}
-    x = T.(_ijk(idx, ns[1], ns[2]))
-    p = to_nodes .+ x .* step                               # in nodes, from 0
-    d = _value(u, nu, p, Val(3))
-    z = p .+ d
-    q = (B[1] * z[1] + B[2] * z[2] + B[3] * z[3] + B[4], B[5] * z[1] + B[6] * z[2] + B[7] * z[3] + B[8], B[9] * z[1] + B[10] * z[2] + B[11] * z[3] + B[12])
-    (q[1] >= 0 && q[2] >= 0 && q[3] >= 0 && q[1] <= nm[1] - 1 && q[2] <= nm[2] - 1 && q[3] <= nm[3] - 1) || return nothing
+    p, q = _where(idx, u, ns, nu, to_nodes, step, B)
+    _within(q, nm) || return nothing
     m, dx, dy, dz = _value_and_slopes(M, nm, q, Val(C))
     r = map(-, m, _read(S, (idx - 1) * C, Val(C)))
     at = focus === nothing ? one(T) : _value(focus, nu, p, Val(1))[1]
@@ -271,16 +263,20 @@ sample every channel with its slopes, compare. Voxels that leave the moving scan
     return nothing
 end
 
-"The loss (mean over the voxels that count) of motion `u`, and the force on the nodes in `force`. `every` > 1 takes one voxel in `every`."
-function _sweep!(force, buffer, own, S, M, u, gs, gm, gu, A, w, focus; every=1, start=0)
-    T = eltype(u)
-    # nodes -> mm -> moving mm -> moving level voxels, all from 0
+# nodes -> mm -> moving mm -> moving level voxels, and static level voxels -> nodes, all from 0
+function _maps(::Type{T}, gs, gm, gu, A) where {T}
     B = ntuple(12) do e
         r, c = (e - 1) ÷ 4 + 1, (e - 1) % 4 + 1
         s = c <= 3 ? A[r, c] * gu.mm[c] : A[r, 1] * gu.first[1] + A[r, 2] * gu.first[2] + A[r, 3] * gu.first[3] + A[r, 4] - gm.first[r]
         T(s / gm.mm[r])
     end
-    to_nodes, step = T.((gs.first .- gu.first) ./ gu.mm), T.(gs.mm ./ gu.mm)
+    return B, T.((gs.first .- gu.first) ./ gu.mm), T.(gs.mm ./ gu.mm)
+end
+
+"The loss (mean over the voxels that count) of motion `u`, and the force on the nodes in `force`. `every` > 1 takes one voxel in `every`."
+function _sweep!(force, buffer, own, S, M, u, gs, gm, gu, A, w, focus; every=1, start=0)
+    T = eltype(u)
+    B, to_nodes, step = _maps(T, gs, gm, gu, A)
     ns, nm, nu, nf = gs.n, gm.n, gu.n, length(force)
     total = prod(ns)
     fill!(buffer, zero(T))
@@ -295,6 +291,37 @@ function _sweep!(force, buffer, own, S, M, u, gs, gm, gu, A, w, focus; every=1, 
     return sum(@view tail[1:2:end]) / counted, counted * every / total
 end
 
+"""
+The same with a loss of the user for the images: the moved image is written out, Enzyme gives the slope of the loss at each of its
+voxels, and one more pass brings those onto the nodes. The structures pull as before.
+"""
+function _sweep_by!(loss::L, force, buffer, own, S::AbstractArray{T}, M, u, gs, gm, gu, A, w::NTuple{C,T}, focus; slope=true) where {L,T,C}
+    value, share = _sweep!(force, buffer, own, S, M, u, gs, gm, gu, A, ntuple(c -> c == 1 ? zero(T) : w[c], Val(C)), focus)
+    B, to_nodes, step = _maps(T, gs, gm, gu, A)
+    ns, nm, nu, nf = gs.n, gm.n, gu.n, length(force)
+    moved, still = _new(S, T, ns..., 1, 1), _new(S, T, ns..., 1, 1)
+    _each(length(moved), moved) do idx
+        _, q = _where(idx, u, ns, nu, to_nodes, step, B)
+        @inbounds still[idx] = S[(idx - 1) * C + 1]
+        # a voxel that leaves the moving scan takes the value it is compared with: no difference, no slope
+        @inbounds moved[idx] = _within(q, nm) ? _value(M, nm, q, Val(C))[1] : still[idx]
+    end
+    slope || return value + w[1] * T(_called(loss, moved, still)), share
+    mine, d = loss_and_gradient(loss, moved, still)
+    fill!(buffer, zero(T))
+    _each_adding!(buffer, own, length(moved), S) do mode, f, idx
+        p, q = _where(idx, u, ns, nu, to_nodes, step, B)
+        _within(q, nm) || return nothing
+        _, dx, dy, dz = _value_and_slopes(M, nm, q, Val(C))
+        t = w[1] * @inbounds d[idx]
+        gx, gy, gz = t * dx[1], t * dy[1], t * dz[1]
+        _spread!(mode, f, nu, p, (B[1] * gx + B[5] * gy + B[9] * gz, B[2] * gx + B[6] * gy + B[10] * gz, B[3] * gx + B[7] * gy + B[11] * gz))
+        return nothing
+    end
+    force .+= reshape(view(buffer, 1:nf), size(force))
+    return value + w[1] * T(mine), share
+end
+
 function _adam_nodes!(x, g, m, s, k, rate, floor_)
     T = eltype(x)
     b1, b2 = T(0.9), T(0.99)
@@ -302,7 +329,7 @@ function _adam_nodes!(x, g, m, s, k, rate, floor_)
     s .= b2 .* s .+ (1 - b2) .* g .* g
     m .= b1 .* m .+ (1 - b1) .* g
     # the floor, a share of the typical size, keeps nodes with nothing to pull on them still
-    e = T(floor_) * sqrt(c2 * AK.reduce(+, s; init=zero(T)) / T(length(s))) + floatmin(T)
+    e = T(floor_) * sqrt(c2 * _total(s) / T(length(s))) + floatmin(T)
     x .-= T(rate) .* (c1 .* m) ./ (sqrt.(c2 .* s) .+ e)
     return x
 end
@@ -391,9 +418,9 @@ end
 # The static voxels as means (or votes) over their own extent: `sub` places per axis, as many as the moving voxels are finer.
 function _warp(reg::AnatomyRegistration, a::AbstractArray{E,3}, spacing, origin, to_size, to_spacing, to_origin, outside, labels::Bool) where {E}
     sub = ntuple(d -> clamp(round(Int, to_spacing[d] / spacing[d]), 1, 4), 3)
-    f = similar(a, Float32, size(reg.forward))
+    f = _new(a, Float32, size(reg.forward))
     copyto!(f, Float32.(reg.forward))
-    return _warp!(similar(a, to_size), Float32, reg, f, a, spacing, origin, to_spacing, to_origin, E(outside), Val(labels), Val(sub), Val(prod(sub)))
+    return _warp!(_new(a, to_size), Float32, reg, f, a, spacing, origin, to_spacing, to_origin, E(outside), Val(labels), Val(sub), Val(prod(sub)))
 end
 function _warp!(out, ::Type{T}, reg, f, a::AbstractArray{E,3}, spacing, origin, to_spacing, to_origin, miss::E, ::Val{L}, ::Val{Sub}, ::Val{M}) where {T,E,L,Sub,M}
     gu, n, nt = reg.grid, size(a), size(out)
@@ -487,6 +514,10 @@ Two ways to use it:
   the image does, because drawn edges are never exact.
 - `node_mm=5`: spacing of the nodes the motion lives on. `roughness=0.02`: price of strain. `step_mm=0.8`: largest move per iteration.
 - `every=3`: the finest level looks at one voxel in three, others at each step.
+- `loss=nothing`: how the images are compared. By default the mean squared difference, inside the one fast loop over the voxels. Any
+  function `loss(moved, static)` that returns one number takes its place, such as `ncc_loss` or one you write (see
+  [`loss_and_gradient`](@ref)): it gets both images on the static level's grid, (X, Y, Z, 1, 1), scaled to 0..1 over `window`.
+  Make it a mean over the voxels, not a sum, so that it stays in balance with the structures and with `roughness`.
 - `tolerance=1e-3`: a level ends when the loss fell by less than this share over 10 iterations.
 """
 function register_anatomy(
@@ -502,7 +533,7 @@ function register_anatomy(
     node_mm=5, squarings::Int=6,
     affine_levels_mm=(6, 3), affine_iterations=(80, 40),
     margin_mm=15, roughness=0.02, step_mm=0.8, floor_share=1, tolerance=1e-3,
-    every=3, verbose::Bool=false,
+    every=3, loss=nothing, verbose::Bool=false,
 ) where {T}
     t0 = time()
     size(moving.data, 4) == size(moving.data, 5) == size(static.data, 4) == size(static.data, 5) == 1 || throw(ArgumentError("one channel and one batch"))
@@ -520,12 +551,12 @@ function register_anatomy(
         for (c, l) in enumerate(names)
             host[l + 1] = c + 1
         end
-        table = similar(img_m, UInt8, 256)
+        table = _new(img_m, UInt8, 256)
         copyto!(table, host)
     end
     return _register_anatomy(img_m, img_s, moving_labels, static_labels, table, Val(length(names) + 1), full_m, full_s, t0;
         around, around_mm, around_weight, window, levels_mm, iterations, node_mm, smooth_mm, squarings, label_weight, image_weight,
-        affine_levels_mm, affine_iterations, margin_mm, roughness, step_mm, floor_share, tolerance, every, verbose)
+        affine_levels_mm, affine_iterations, margin_mm, roughness, step_mm, floor_share, tolerance, every, loss, verbose)
 end
 
 function _label_counts(l)
@@ -557,11 +588,12 @@ end
 
 function _register_anatomy(img_m, img_s, lab_m, lab_s, table, vc::Val{C}, full_m::_Grid{T}, full_s::_Grid{T}, t0; around, around_mm, around_weight, window,
         levels_mm, iterations, node_mm, smooth_mm, squarings, label_weight, image_weight, affine_levels_mm, affine_iterations, margin_mm, roughness,
-        step_mm, floor_share, tolerance, every, verbose) where {T,C}
+        step_mm, floor_share, tolerance, every, loss, verbose) where {T,C}
     masks = C > 1
     seconds = Dict{Symbol,Float64}()
     weights(l, i) = ntuple(c -> c == 1 ? T(i) : T(l), Val(C))
     level(img, lab, g, to) = _level(img, lab, table, vc, g, to, window)
+    sweep!(args...; slope=true, kw...) = loss === nothing ? _sweep!(args...; kw...) : _sweep_by!(loss, args...; slope)
 
     # ---- start: the centres of the structures, or the scanner's own coordinates
     mm = first(affine_levels_mm)
@@ -585,9 +617,9 @@ function _register_anatomy(img_m, img_s, lab_m, lab_s, table, vc::Val{C}, full_m
     # ---- the nodes, over the box and a little more
     pad = T(node_mm)
     gu = _grid(box[1] .- pad, box[2] .+ pad, node_mm, T)
-    zero_nodes() = fill!(similar(img_m, T, 3, gu.n...), zero(T))
+    zero_nodes() = fill!(_new(img_m, T, 3, gu.n...), zero(T))
     force, tmp, v, x = zero_nodes(), zero_nodes(), zero_nodes(), zero_nodes()
-    buffer = fill!(similar(img_m, T, length(force) + 512), zero(T))
+    buffer = fill!(_new(img_m, T, length(force) + 512), zero(T))
     own, own_nodes = _own(buffer), _own(force)
 
     # ---- affine: a linear motion is exact on the nodes, so the same loop gives its force
@@ -599,7 +631,7 @@ function _register_anatomy(img_m, img_s, lab_m, lab_s, table, vc::Val{C}, full_m
     losses = Vector{Float64}[]
     full(P) = [P[:, 1:3] (P[:, 4] - P[:, 1:3] * centre); 0 0 0 1]
     if !masks
-        P = _best_shift(P, full, force, buffer, own, S, M, v, gs, gm, gu, weights(0, 1))
+        P = _best_shift(sweep!, P, full, force, buffer, own, S, M, v, gs, gm, gu, weights(0, 1))
     end
     for (l, (mm, its)) in enumerate(zip(affine_levels_mm, affine_iterations))
         gs = _grid(box[1], box[2], mm, T)
@@ -612,8 +644,8 @@ function _register_anatomy(img_m, img_s, lab_m, lab_s, table, vc::Val{C}, full_m
         history = Float64[]
         for it in 1:its
             A = full(P)
-            loss, _ = _sweep!(force, buffer, own, S, M, v, gs, gm, gu, A, weights(label_weight[1], image_weight[1]), nothing)
-            push!(history, loss)
+            value, _ = sweep!(force, buffer, own, S, M, v, gs, gm, gu, A, weights(label_weight[1], image_weight[1]), nothing)
+            push!(history, value)
             # the force is on x before A, in nodes: bring it to moving mm, then onto the 12 numbers
             g = (A[1:3, 1:3]' \ reshape(Float64.(Array(force)), 3, :) ./ gu.mm[1]) * nodes'
             g .*= pace
@@ -641,15 +673,15 @@ function _register_anatomy(img_m, img_s, lab_m, lab_s, table, vc::Val{C}, full_m
         sigma = smooth_mm[l] / node_mm
         r = max(1, ceil(Int, 2.5sigma))
         host = T[exp(-o^2 / (2sigma^2)) for o in -r:r]
-        kernel = similar(img_m, T, length(host))
+        kernel = _new(img_m, T, length(host))
         copyto!(kernel, host ./ sum(host))
         l > 1 && (fill!(m, zero(T)); fill!(s, zero(T)))
         history = Float64[]
         for it in 1:its
             _smooth_nodes!(v, tmp, x, gu.n, kernel, r)
             u = _exponential!(stages, v, gu.n, 1)
-            loss, _ = _sweep!(force, buffer, own, S, M, u, gs, gm, gu, A, w, focus; every=l == length(levels_mm) ? every : 1, start=17it)
-            push!(history, loss)
+            value, _ = sweep!(force, buffer, own, S, M, u, gs, gm, gu, A, w, focus; every=l == length(levels_mm) ? every : 1, start=17it)
+            push!(history, value)
             _∇exponential!(force, tmp, own_nodes, stages, gu.n, 1)
             _roughness!(force, v, gu.n, roughness)
             _smooth_nodes!(stages[1], tmp, force, gu.n, kernel, r)
@@ -671,14 +703,14 @@ end
 _flat(h, tolerance) = length(h) > 20 && h[end - 10] - minimum(@view h[end-9:end]) < tolerance * h[end - 10]
 
 "The best start among shifts up to 30 mm, 10 mm apart, by the coarse images."
-function _best_shift(P, full, force, buffer, own, S, M, v, gs, gm, gu, w)
+function _best_shift(sweep!, P, full, force, buffer, own, S, M, v, gs, gm, gu, w)
     best, bestP = Inf, P
     for dz in -30:10:30, dy in -20:10:20, dx in -20:10:20
         Q = copy(P)
         Q[:, 4] .+= (dx, dy, dz)
-        loss, share = _sweep!(force, buffer, own, S, M, v, gs, gm, gu, full(Q), w, nothing)
+        value, share = sweep!(force, buffer, own, S, M, v, gs, gm, gu, full(Q), w, nothing; slope=false)
         share > 0.4 || continue
-        loss < best && ((best, bestP) = (loss, Q))
+        value < best && ((best, bestP) = (value, Q))
     end
     return bestP
 end
@@ -704,7 +736,7 @@ function _focus(points, A, u, gu::_Grid{T}, reach, more) where {T}
             d < 1 && (host[i+1, j+1, k+1] = max(host[i+1, j+1, k+1], 1 - d))
         end
     end
-    out = similar(u, T, gu.n)
+    out = _new(u, T, gu.n)
     copyto!(out, one(T) .+ T(more) .* host)
     return out
 end
