@@ -3,9 +3,12 @@ using MedicalImageRegistration, Test
 
 const ROOT = dirname(@__DIR__)
 
+"The text of a page. Git writes other line ends on Windows."
+text(page) = replace(read(page, String), "\r\n" => "\n")
+
 "All Julia blocks of a page, one after the other, in a module of their own."
 function run_page(page)
-    blocks = [m[1] for m in eachmatch(r"^```julia\n(.*?)^```"ms, read(page, String))]
+    blocks = [m[1] for m in eachmatch(r"^```julia\n(.*?)^```"ms, text(page))]
     room = Module()
     for (i, block) in enumerate(blocks)
         Base.include_string(room, block, "$(basename(page)), block $i")
