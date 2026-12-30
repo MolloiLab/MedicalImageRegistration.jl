@@ -5,6 +5,8 @@ using Random
 # Gradients of the deformable registration against finite differences: no Python, always run
 include("test_syn_gradients.jl")
 include("test_anatomy.jl")
+include("test_physical.jl")
+include("test_mi_loss.jl")
 
 # Gradients by Enzyme: against finite differences, and on the graphics card against the CPU
 include("test_enzyme.jl")
