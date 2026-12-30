@@ -861,7 +861,8 @@ Create a new SyNRegistration with default parameters.
 - `iterations::Tuple=(30, 30, 10)`: Iterations per scale
 - `learning_rate::T=T(1e-2)`: Optimizer learning rate (scalar or tuple)
 - `time_steps::Int=7`: Scaling-and-squaring steps
-- `sigma_img::T=T(0.2)`: Image smoothing sigma
+- `sigma_img::T=T(0.2)`: Image smoothing. At each scale both images are blurred by `sigma_img * 200 / (smallest side at that scale)`
+  voxels, which suits images of about 200 voxels a side and wipes out the detail of very small ones: lower it for those.
 - `sigma_flow::T=T(0.2)`: Flow smoothing sigma
 - `lambda_::T=T(2e-5)`: Regularization weight
 - `align_corners::Bool=true`: Grid sampling alignment

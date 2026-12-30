@@ -43,3 +43,4 @@ coverage/
 
 # Examples/...
 examples/DICOMs/
+!docs/assets/*.png

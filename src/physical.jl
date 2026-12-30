@@ -23,6 +23,9 @@ Image with physical coordinate information for proper handling of anisotropic vo
 # 3D image with 0.5mm x 0.5mm x 3mm voxels
 img = PhysicalImage(data; spacing=(0.5, 0.5, 3.0), origin=(0.0, 0.0, 0.0))
 
+# the same from a plain volume (X, Y, Z)
+img = PhysicalImage(volume; spacing=(0.5, 0.5, 3.0))
+
 # 2D image with default 1mm isotropic spacing
 img = PhysicalImage(data_2d)
 ```
@@ -77,6 +80,13 @@ function PhysicalImage(
     origin_t = (T(origin[1]), T(origin[2]), T(origin[3]))
     return PhysicalImage{T, 5, typeof(data)}(data, spacing_t, origin_t)
 end
+
+"""
+    PhysicalImage(data::AbstractArray{T,3}; spacing=(1,1,1), origin=(0,0,0)) where T
+
+A plain volume (X, Y, Z): one channel, one batch. The data is reshaped to (X, Y, Z, 1, 1), not copied.
+"""
+PhysicalImage(data::AbstractArray{T,3}; kw...) where {T} = PhysicalImage(reshape(data, size(data)..., 1, 1); kw...)
 
 # ============================================================================
 # Basic Accessors and Properties

@@ -177,7 +177,7 @@ end
         moving_codual = Both(moving, moving_fdata)
         static_codual = Both(static, static_fdata)
 
-        # Forward pass via rrule!!
+        # Forward pass
         output_codual, pb = with_way_back(
             Both(mi_loss, nothing),
             moving_codual,

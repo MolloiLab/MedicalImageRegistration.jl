@@ -85,6 +85,15 @@ end
         @test 2count((carried .> 0) .& (ls .> 0)) / (count(>(0), carried) + count(>(0), ls)) > 0.93
         @test size(transform_image(reg, moving, static)) == size(ls)
     end
+    @testset "plain (X, Y, Z) volumes" begin
+        plain(p) = PhysicalImage(p.data[:, :, :, 1, 1]; spacing=p.spacing, origin=p.origin)
+        a, b = plain(moving), plain(static)
+        @test size(a) == size(moving) && a.data == moving.data && a.spacing == moving.spacing
+        one_, two = register_anatomy(a, b; moving_labels=lm, static_labels=ls), register_anatomy(moving, static; moving_labels=lm, static_labels=ls)
+        @test transform_points(one_, points) ≈ transform_points(two, points) atol = 1e-3
+        @test size(transform_image(one_, a, b)) == size(ls)
+        @test size(transform_labels(one_, lm, a, b)) == size(ls)
+    end
     @testset "a loss of the user: $name" for (name, loss, most) in (
             ("mean square", (m, s) -> sum(abs2, m .- s) / length(m), 2.0),
             ("local correlation", ncc_loss, 3.0))

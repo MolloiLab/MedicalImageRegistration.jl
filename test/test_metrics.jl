@@ -81,7 +81,7 @@ end
         pred_codual = Both(pred, pred_fdata)
         target_codual = Both(target, target_fdata)
 
-        # Forward pass via rrule!!
+        # Forward pass
         output_codual, pb = with_way_back(
             Both(mse_loss, nothing),
             pred_codual,

@@ -188,7 +188,7 @@ end
         grid_codual = Both(grid_cpu, grid_fdata)
         fn_codual = Both(grid_sample, nothing)
 
-        # Forward pass through rrule!!
+        # Forward pass through the function
         output_codual, pullback = with_way_back(fn_codual, input_codual, grid_codual)
 
         @test size(output_codual.x) == (8, 8, 1, 1)
@@ -261,7 +261,7 @@ end
         # Finite difference gradient
         fd_grad = (out_plus - out_minus) / (2ε)
 
-        # Analytical gradient via rrule!!
+        # Analytical gradient
         input_fdata = zeros(Float32, size(input_cpu))
         grid_fdata = zeros(Float32, size(grid_cpu))
 
@@ -541,7 +541,7 @@ end
         grid_codual = Both(grid_cpu, grid_fdata)
         fn_codual = Both(grid_sample, nothing)
 
-        # Forward pass through rrule!! with interpolation=:nearest
+        # Forward pass through the function with interpolation=:nearest
         output_codual, pullback = with_way_back(fn_codual, input_codual, grid_codual; interpolation=:nearest)
 
         @test size(output_codual.x) == (8, 8, 1, 1)
