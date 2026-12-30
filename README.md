@@ -41,32 +41,62 @@ Label maps of the heart, from any segmentation program, make the result more acc
 motion = register_anatomy(moving, static; moving_labels, static_labels)
 ```
 
-## Which function do I use?
+## What do I move?
 
-**To measure CT numbers, move the labels and never the scan.** Make the scan that you measure the `static` one. Its voxels are not touched, so every CT number stays exactly as the scanner made it.
+| | |
+| :---: | :---: |
+| <img src="docs/assets/labels.png" alt="Heart labels go from the moving scan to the static scan, which stays as it is" width="440"><br>One scan is measured | <img src="docs/assets/reserve.png" alt="Rest flow and stress flow are divided, with and without registration" width="440"><br>Two scans are compared |
+| <img src="docs/assets/values.png" alt="One plaque before and after its scan is moved" width="440"><br>What moving does to CT numbers | <img src="docs/assets/patients.png" alt="Coronary arteries of four simulated patients before and after registration" width="440"><br>Four patients, before and after |
+
+| I want to | Move | With |
+| :--- | :--- | :--- |
+| Score calcium, or measure HU, volume, or noise | **The labels.** Measure on the scan itself | `transform_labels` |
+| Compare rest and stress in a region | **The labels.** Measure each scan on its own voxels | `transform_labels` |
+| Compare rest and stress in every voxel | **The map**, made on its own scan first | `transform_image` |
+| Subtract two scans, or look at both | **One scan** | `transform_image` |
+| Follow center lines or landmarks | **The points** | `transform_points` |
+
+### One scan is measured
+
+Make the scan that you measure the `static` one. Its voxels are never touched, so every CT number stays as the scanner made it.
 
 ```julia
-arteries = transform_labels(motion, artery_labels, moving, static) # on the voxels of `static`
-values = static.data[vec(arteries .> 0)]                           # original CT numbers
+arteries = transform_labels(motion, artery_labels) # now on the voxels of `static`
+values = static.data[vec(arteries .> 0)]           # original CT numbers
 ```
 
-| I want to | Use | CT numbers |
-| :--- | :--- | :--- |
-| Measure: calcium score, mean HU, volume, noise | `transform_labels`, then measure on `static` | **Original** |
-| Carry center lines or landmarks | `transform_points` | Not used |
-| Look at both scans side by side | `transform_image` | Averaged, for viewing only |
-| Move the scan and keep its CT values | `transform_image(...; interpolation = :nearest)` | Original values, but voxels can be repeated or lost |
-| See where the body stretched | `volume_change` | Not used |
+Carried labels can be 2 to 3 mm off, so leave a small margin around thin arteries.
 
-In a test with simulated calcium in 3 mm slices, `transform_image` changed the Agatston score by up to 12% and lowered the highest CT number by 12% on average. With `:nearest`, the score changed by up to 2.4%. When the labels are moved instead, no CT number changes.
+### Two scans are compared
 
-Carried labels can be 2 to 3 mm off, so leave a small margin around thin structures such as arteries.
+Coronary flow reserve is stress flow divided by rest flow, so the CT numbers of both scans count. Compute each flow map on its own scan first. Then there are two ways:
+
+```julia
+using Statistics
+
+motion = register_anatomy(rest, stress)
+average(flow, region) = mean(filter(!isnan, flow[region])) # maps are NaN outside the muscle
+
+# In a region: no map is moved. This is the most exact way.
+stress_regions = transform_labels(motion, rest_regions)
+reserve = average(stress_flow, stress_regions .== 1) / average(rest_flow, rest_regions .== 1)
+
+# In every voxel: one map is moved, once.
+rest_moved = transform_image(motion, rest_flow; outside = NaN)
+reserve_map = smooth(stress_flow) ./ smooth(rest_moved) # the same filter for both
+```
+
+In a simulated heart with known flow, the reserve of the worst region was off by 18% without registration and by 1.3% with it.
+
+### When a scan itself has to move
+
+`transform_image` averages neighboring voxels, which is right for subtraction and for viewing. It lowers noise and peaks: in simulated 3 mm slices, the highest CT number fell by 12% on average, and the Agatston score changed by up to 12%. With `interpolation = :nearest`, every value is an original one, and the score changed by up to 2.4%.
+
+One registration works both ways: `inv(motion)` goes from `static` to `moving`.
 
 ## How well does it work?
 
-<div align="center"><img src="docs/assets/patients.png" alt="Coronary arteries of four simulated patients before and after registration" width="940"></div>
-
-Red is where the arteries were carried, and yellow is where they really are. The scans are simulated, so the true motion is known. The heart was squeezed by 10 mm here.
+The scans are simulated, so the true motion is known. In the pictures, red is where the arteries were carried, and yellow is where they really are.
 
 | 16 simulated pairs, 4 patients | Coronary arteries<br>Dice / HD95 | Heart chambers and great vessels<br>Dice / HD95 |
 | :--- | :---: | :---: |
@@ -88,17 +118,20 @@ smooth_absolute(moved, static) = sum(sqrt.((moved .- static).^2 .+ 0.01f0)) / le
 motion = register_anatomy(moving, static; loss = smooth_absolute)
 ```
 
-The [guide](docs/guide.md) covers the other tools, the other losses, and CT scans in practice.
-
-## All registrations
+## The whole API
 
 | Function | Use |
 | :--- | :--- |
-| `register_anatomy` | Two CT scans of one body, with or without contrast |
-| `register` with `AffineRegistration` | Shift, turn, scale, and shear, in 2D and 3D |
-| `register` with `SyNRegistration` | Smooth motion that can be inverted, in 3D |
-| `register_clinical` | Scans with different voxel sizes, by shift, turn, scale, and shear or by smooth motion |
+| `PhysicalImage(array; spacing, origin)` | A CT scan: (X, Y, Z) in HU, spacing in mm |
+| `register_anatomy(moving, static)` | The motion between two CT scans of one body |
+| `transform_labels(motion, labels)` | Labels onto the static scan |
+| `transform_points(motion, points)` | Points in mm, 3 x n |
+| `transform_image(motion, image)` | The moving scan, or a map made from it, onto the static scan |
+| `inv(motion)` | The same motion, the other way |
+| `volume_change(motion)` | Where the body stretched. A value of 0 or less means that the motion folds |
+
+For other images there are `AffineRegistration` (shift, turn, scale, and shear), `SyNRegistration` (smooth motion), and `register_clinical` (different voxel sizes). The [guide](docs/guide.md) explains them.
 
 ## Credits
 
-The affine and SyN code follows [torchreg](https://github.com/codingfisch/torchreg). The pictures show simulated scans of bodies made from [ImageCAS](https://github.com/XiaoweiXu/ImageCAS-A-Large-Scale-Dataset-and-Benchmark-for-Coronary-Artery-Segmentation-based-on-CT) (Apache 2.0) and ImageCAS-X (CC BY 4.0).
+The affine and SyN code follows [torchreg](https://github.com/codingfisch/torchreg). The pictures show simulated scans and simulated flow, in bodies made from [ImageCAS](https://github.com/XiaoweiXu/ImageCAS-A-Large-Scale-Dataset-and-Benchmark-for-Coronary-Artery-Segmentation-based-on-CT) (Apache 2.0) and ImageCAS-X (CC BY 4.0).

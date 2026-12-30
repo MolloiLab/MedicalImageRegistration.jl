@@ -355,6 +355,28 @@ struct AnatomyRegistration{T}
     inverse::Array{T,4}             # its inverse, mm
     losses::Vector{Vector{Float64}} # per level
     seconds::Dict{Symbol,Float64}
+    moving::_Grid{T}                # the voxels of the two scans
+    static::_Grid{T}
+end
+
+"""
+    inv(reg) -> AnatomyRegistration
+
+The same motion the other way: what was `static` is now `moving`. One registration therefore serves both directions.
+"""
+function Base.inv(reg::AnatomyRegistration{T}) where {T}
+    g, A, B = reg.grid, reg.A, inv(reg.A)
+    R = A[1:3, 1:3]
+    corners = [A * [ntuple(d -> c[d] == 1 ? g.first[d] : _last(g)[d], 3)..., 1] for c in CartesianIndices((2, 2, 2))]
+    to = _grid(Tuple(minimum(q -> q[d], corners) for d in 1:3), Tuple(maximum(q -> q[d], corners) for d in 1:3), g.mm[1] / 2, T)      # finer nodes, so that little is lost
+    velocity, forward, inverse = ntuple(_ -> Array{T}(undef, 3, to.n...), 3)
+    Threads.@threads for c in CartesianIndices(to.n)
+        x = (B * [(to.first .+ (Tuple(c) .- 1) .* to.mm)..., 1])[1:3]
+        velocity[:, c] = -2 .* R * collect(_displaced(reg.velocity, g, x))
+        forward[:, c] = R * collect(_displaced(reg.inverse, g, x))
+        inverse[:, c] = R * collect(_displaced(reg.forward, g, x))
+    end
+    return AnatomyRegistration{T}(B, to, velocity, forward, inverse, reg.losses, reg.seconds, reg.static, reg.moving)
 end
 
 # (3 x n) mm points moved by a field on the nodes, held at the edge
@@ -416,6 +438,24 @@ end
 @inline _as(::Type{E}, x) where {E<:Integer} = unsafe_trunc(E, round(x))
 @inline _as(::Type{E}, x) where {E} = E(x)
 
+# the weighted sum of the corners that hold a number, and their weight: a map that ends (NaN) keeps its own values up to its edge
+@inline function _present(a, n, h::NTuple{3,T}) where {T}
+    (i, j, k), f = _corners(n, h)
+    total, weight = zero(T), zero(T)
+    for e3 in 0:1, e2 in 0:1, e1 in 0:1
+        w = (e1 == 0 ? 1 - f[1] : f[1]) * (e2 == 0 ? 1 - f[2] : f[2]) * (e3 == 0 ? 1 - f[3] : f[3])
+        v = T(@inbounds a[i + e1 + n[1] * (j + e2 + n[2] * (k + e3)) + 1])
+        there = !isnan(v)
+        total += ifelse(there, w * v, zero(T))
+        weight += ifelse(there, w, zero(T))
+    end
+    return total, weight
+end
+@inline function _mean_present(::Type{E}, got::NTuple{M,Tuple{T,T}}) where {E,M,T}
+    total, weight = sum(first, got), sum(last, got)
+    return weight >= T(0.499) * M ? _as(E, total / weight) : _as(E, T(NaN))
+end
+
 # The static voxels as means (or votes) over their own extent: `sub` places per axis, as many as the moving voxels are finer.
 function _warp(reg::AnatomyRegistration, a::AbstractArray{E,3}, spacing, origin, to_size, to_spacing, to_origin, outside, labels::Bool) where {E}
     sub = ntuple(d -> clamp(round(Int, to_spacing[d] / spacing[d]), 1, 4), 3)
@@ -443,10 +483,10 @@ function _warp!(out, ::Type{T}, reg, f, a::AbstractArray{E,3}, spacing, origin, 
                 ntuple(e -> inside ? @inbounds(a[i + (e - 1) % 2 + n[1] * (j + ((e - 1) ÷ 2) % 2 + n[2] * (k + (e - 1) ÷ 4)) + 1]) : miss, Val(8)),
                 ntuple(e -> (isodd(e) ? 1 - fx : fx) * (((e - 1) ÷ 2) % 2 == 0 ? 1 - fy : fy) * (e <= 4 ? 1 - fz : fz), Val(8))
             else
-                inside ? _value(a, n, h, Val(1))[1] : T(miss)
+                inside ? _present(a, n, h) : (isnan(miss) ? (zero(T), zero(T)) : (T(miss), one(T)))
             end
         end
-        @inbounds out[idx] = L ? _most_common(got) : _as(E, sum(got) / M)
+        @inbounds out[idx] = L ? _most_common(got) : _mean_present(E, got)
     end
     return out
 end
@@ -470,31 +510,41 @@ function _warp_nearest!(out, ::Type{T}, reg, f, a::AbstractArray{E,3}, spacing, 
 end
 
 """
-    transform_image(reg, moving, static; interpolation=:linear, outside=-1000)
+    transform_image(reg, image; interpolation=:linear, outside=-1000)
 
-The moving scan (a `PhysicalImage`) on the voxels of the static one, as an (X, Y, Z) array.
+An image on the voxels of the moving scan, carried onto those of the static one. `image` is the moving scan, or any map made from it,
+such as blood flow: an (X, Y, Z) array or a [`PhysicalImage`](@ref). Returns an (X, Y, Z) array.
 
-- `:linear` averages neighboring voxels, and averages over the extent of thick slices. It creates new CT numbers. Use it for viewing.
-- `:nearest` copies one moving voxel into each static voxel. Every CT number comes from the scan, but voxels can be repeated or lost.
+- `:linear` averages neighboring voxels, and averages over the extent of thick slices. It creates new values. Use it for viewing,
+  subtraction, and maps. Voxels that are `NaN` are left out of the average, so a map keeps its values up to its edge.
+- `:nearest` copies one moving voxel into each static voxel. Every value comes from the image, but voxels can be repeated or lost.
 
-Both change a calcium score. To measure, carry the labels with [`transform_labels`](@ref) and measure on the static scan itself.
+`outside` fills what the moving scan does not cover. Use `outside=NaN` for maps.
+
+Moving a scan can change its calcium score, its noise, and its peaks. To measure, carry the labels with [`transform_labels`](@ref) and
+measure on the scan itself.
 """
-function transform_image(reg::AnatomyRegistration, moving::PhysicalImage{<:Any,5}, static::PhysicalImage{<:Any,5}; interpolation::Symbol=:linear, outside=-1000)
+function transform_image(reg::AnatomyRegistration, image::AbstractArray{<:Real,3}; interpolation::Symbol=:linear, outside=-1000)
     interpolation in (:linear, :nearest) || throw(ArgumentError("interpolation must be :linear or :nearest"))
-    a, n = reshape(moving.data, spatial_size(moving)), spatial_size(static)
-    interpolation === :linear && return _warp(reg, a, moving.spacing, moving.origin, n, static.spacing, static.origin, outside, false)
-    f = copyto!(_new(a, Float32, size(reg.forward)), Float32.(reg.forward))
-    return _warp_nearest!(_new(a, n), Float32, reg, f, a, moving.spacing, moving.origin, static.spacing, static.origin, eltype(a)(outside))
+    m, s = reg.moving, reg.static
+    size(image) == m.n || throw(ArgumentError("the image must have the voxels of the moving scan, $(m.n)"))
+    interpolation === :linear && return _warp(reg, image, m.mm, m.first, s.n, s.mm, s.first, outside, false)
+    f = copyto!(_new(image, Float32, size(reg.forward)), Float32.(reg.forward))
+    return _warp_nearest!(_new(image, s.n), Float32, reg, f, image, m.mm, m.first, s.mm, s.first, eltype(image)(outside))
 end
+transform_image(reg::AnatomyRegistration, image::PhysicalImage{<:Any,5}; kw...) = transform_image(reg, reshape(image.data, spatial_size(image)); kw...)
 
 """
-    transform_labels(reg, labels, moving, static; outside=0)
+    transform_labels(reg, labels; outside=0)
 
-A label map on the voxels of `moving` carried onto those of `static`. Every static voxel takes the label that fills most of it, so a
-thick slice is not judged by its middle alone, and every value stays one of the labels.
+A label map on the voxels of the moving scan carried onto those of the static one. Every static voxel takes the label that fills most
+of it, so a thick slice is not judged by its middle alone, and every value stays one of the labels.
 """
-transform_labels(reg::AnatomyRegistration, labels::AbstractArray{<:Integer,3}, moving::PhysicalImage{<:Any,5}, static::PhysicalImage{<:Any,5}; outside=0) =
-    _warp(reg, labels, moving.spacing, moving.origin, spatial_size(static), static.spacing, static.origin, outside, true)
+function transform_labels(reg::AnatomyRegistration, labels::AbstractArray{<:Integer,3}; outside=0)
+    m, s = reg.moving, reg.static
+    size(labels) == m.n || throw(ArgumentError("the labels must have the voxels of the moving scan, $(m.n)"))
+    return _warp(reg, labels, m.mm, m.first, s.n, s.mm, s.first, outside, true)
+end
 
 """
     volume_change(reg) -> (X, Y, Z) array over the nodes
@@ -735,7 +785,7 @@ function _register_anatomy(img_m, img_s, lab_m, lab_s, table, vc::Val{C}, full_m
     forward = Array(stages[end]) .* T(node_mm)
     inverse = Array(_exponential!(stages, v, gu.n, -1)) .* T(node_mm)
     seconds[:motion] = time() - t0 - seconds[:affine]
-    return AnatomyRegistration{T}(A, gu, Array(v), forward, inverse, losses, seconds)
+    return AnatomyRegistration{T}(A, gu, Array(v), forward, inverse, losses, seconds, full_m, full_s)
 end
 
 "The loss fell by less than the share `tolerance` over the last 10 iterations."

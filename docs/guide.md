@@ -84,13 +84,37 @@ Registration never changes your two scans. CT numbers change only when a scan is
 2. Carry labels or points onto it.
 3. Measure on `static.data`.
 
-To measure on both scans, register twice and swap `moving` and `static`.
+To measure on the other scan, use `inv(motion)`. No second registration is needed.
+
+### Rest and stress, or before and after
+
+Here the CT numbers of both scans count. The order matters:
+
+1. Compute flow, iodine, or density on each scan, on its own voxels.
+2. For regions, carry the labels and divide the two means.
+3. For a map, carry one map, once. Set voxels outside the muscle to `NaN` first. They are then left out of the average, so the muscle's edge keeps its values.
+4. Smooth both maps with the same filter before you divide. Noise in the lower number of a ratio makes the ratio too high.
+
+We tested this in 6 simulated pairs with a known flow reserve of 1.1 to 3.5, noise of 25% per voxel, and the motion found by `register_anatomy`:
+
+| Way | Mean error of the reserve in a voxel |
+| :--- | :---: |
+| No registration | 0.28, and only 61% of the muscle overlaps |
+| Map carried, not smoothed | 0.63 |
+| Map carried with 0 instead of `NaN` outside | 0.36 |
+| **Map carried with `NaN` outside, both smoothed** | **0.12** |
+
+For regions, the error of the worst region was 18% on average without registration and 1.3% with carried labels.
+
+A moved map gives values per voxel, such as flow per gram. A total, such as the mass of the muscle, must be measured on each scan itself, because the muscle can stretch between the two.
+
+### Moving a scan
 
 When a scan has to be moved, there are two choices:
 
 | | `:linear` | `:nearest` |
 | :--- | :--- | :--- |
-| Function | `transform_image`, default | `transform_image(...; interpolation = :nearest)` |
+| Function | `transform_image(motion, moving)` | `transform_image(motion, moving; interpolation = :nearest)` |
 | New CT numbers | Yes, averages of neighbors | No |
 | Noise | Lower than in the scan | As in the scan |
 | Peaks and small plaques | Lower | Kept, unless the voxel is skipped |

@@ -80,13 +80,13 @@ end
         @test minimum(volume_change(reg)) > 0
         # there and back
         @test maximum(abs, transform_points(reg, transform_points(reg, points); direction=:static_to_moving) - points) < 1e-2
-        carried = transform_labels(reg, lm, moving, static)
+        carried = transform_labels(reg, lm)
         @test eltype(carried) == UInt8 && issubset(unique(carried), 0:3)
         @test 2count((carried .> 0) .& (ls .> 0)) / (count(>(0), carried) + count(>(0), ls)) > 0.93
-        @test size(transform_image(reg, moving, static)) == size(ls)
-        kept = transform_image(reg, moving, static; interpolation=:nearest, outside=-1000)
+        @test size(transform_image(reg, moving)) == size(ls)
+        kept = transform_image(reg, moving; interpolation=:nearest, outside=-1000)
         @test size(kept) == size(ls) && issubset(Set(kept), push!(Set(moving.data), -1000))
-        @test_throws ArgumentError transform_image(reg, moving, static; interpolation=:cubic)
+        @test_throws ArgumentError transform_image(reg, moving; interpolation=:cubic)
     end
     @testset "plain (X, Y, Z) volumes" begin
         plain(p) = PhysicalImage(p.data[:, :, :, 1, 1]; spacing=p.spacing, origin=p.origin)
@@ -94,8 +94,21 @@ end
         @test size(a) == size(moving) && a.data == moving.data && a.spacing == moving.spacing
         one_, two = register_anatomy(a, b; moving_labels=lm, static_labels=ls), register_anatomy(moving, static; moving_labels=lm, static_labels=ls)
         @test transform_points(one_, points) ≈ transform_points(two, points) atol = 1e-3
-        @test size(transform_image(one_, a, b)) == size(ls)
-        @test size(transform_labels(one_, lm, a, b)) == size(ls)
+        @test size(transform_image(one_, a)) == size(ls)
+        @test size(transform_labels(one_, lm)) == size(ls)
+    end
+    @testset "the other way, and maps" begin
+        reg = register_anatomy(moving, static; moving_labels=lm, static_labels=ls)
+        back = inv(reg)
+        @test maximum(abs, transform_points(back, points; direction=:static_to_moving) - transform_points(reg, points)) < 0.2
+        @test maximum(abs, transform_points(back, truth) - transform_points(reg, truth; direction=:static_to_moving)) < 0.2
+        @test 2count((transform_labels(back, ls) .> 0) .& (lm .> 0)) / (count(>(0), transform_labels(back, ls)) + count(>(0), lm)) > 0.93
+        flow = ifelse.(lm .== 3, 2.5f0, NaN32)          # a map that ends at the edge of the muscle
+        carried = transform_image(reg, flow; outside=NaN)
+        @test all(v -> isnan(v) || v ≈ 2.5f0, carried)
+        @test 0.8 < count(!isnan, carried) / count(==(3), transform_labels(reg, lm)) < 1.25
+        @test_throws ArgumentError transform_image(reg, flow[1:end-1, :, :])
+        @test_throws ArgumentError transform_labels(reg, lm[1:end-1, :, :])
     end
     @testset "scans as they come" begin
         a, b, mm, ss = moving.data[:, :, :, 1, 1], static.data[:, :, :, 1, 1], moving.spacing, static.spacing
