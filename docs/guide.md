@@ -68,7 +68,7 @@ Both images are blurred by `sigma_img * 200 / (smallest side)` voxels at each sc
 Any function that returns one number also works. Enzyme.jl finds the gradient.
 
 ```julia
-smooth_absolute(moved, static) = sum(sqrt.((moved .- static).^2 .+ 0.01f0)) / length(moved)
+smooth_absolute(moved, static) = sum(sqrt, (moved .- static).^2 .+ 0.01f0) / length(moved)
 
 moved = register(affine, moving, static; loss_fn = smooth_absolute)
 value, gradient = loss_and_gradient(smooth_absolute, moving, static)

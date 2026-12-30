@@ -422,7 +422,7 @@ end
                 array_type = ArrayType,
             )
 
-            images, flows = apply_flows(reg, x, y, v_xy, v_yx)
+            images, _ = apply_flows(reg, x, y, v_xy, v_yx)
 
             # With zero velocity, images should be unchanged (approximately)
             @test isapprox(Array(images[:xy_full]), x_cpu, rtol = 1.0e-4, atol = 1.0e-5)

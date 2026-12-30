@@ -93,8 +93,6 @@ function apply_synthetic_transform(
     zoom = (1.0f0, 1.0f0),
 )
     T = Float32
-    ndim = 2
-    batch_size = 1
 
     # Build affine parameters on CPU first
     trans_cpu = T[translation[1]; translation[2];;] # (2, 1)

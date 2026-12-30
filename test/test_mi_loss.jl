@@ -40,7 +40,6 @@ end
 
 @testset "mi_loss" begin
     @testset "CPU basic test - identical images have high MI" begin
-        rng = StableRNG(42)
         # Create image with distinct regions (similar to CT: different tissues)
         img = zeros(Float32, 16, 16, 16, 1, 1)
         img[1:8, :, :, :, :] .= -500.0f0        # Air-like
@@ -365,8 +364,6 @@ end
 @testset "MI for multi-modal registration scenarios" begin
     @testset "MI decreases as alignment improves" begin
         # Create synthetic aligned and misaligned scenarios
-        rng = StableRNG(333)
-
         # Create a simple structured image
         static = zeros(Float32, 20, 20, 20, 1, 1)
         static[5:15, 5:15, 5:15, :, :] .= 100.0f0

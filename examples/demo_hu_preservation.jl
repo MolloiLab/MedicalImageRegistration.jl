@@ -219,7 +219,6 @@ function run_hu_preservation_demo()
     print_intensity_stats("Misaligned (moving) image", moving_arr, indent = "   ")
 
     # Store the moving values for later comparison
-    moving_vals = Set(vec(to_cpu(moving_arr)))
 
     # Convert to images for visualization
     static_img = array_to_image(static_arr)

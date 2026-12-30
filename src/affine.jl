@@ -58,7 +58,7 @@ function _resample_image(
     scale::Int;
     align_corners::Bool = true,
 ) where {T}
-    X_in, Y_in, C, N = size(image)
+    X_in, Y_in, _, N = size(image)
     X_out = max(1, X_in ÷ scale)
     Y_out = max(1, Y_in ÷ scale)
 
@@ -72,7 +72,7 @@ function _resample_image(
     scale::Int;
     align_corners::Bool = true,
 ) where {T}
-    X_in, Y_in, Z_in, C, N = size(image)
+    X_in, Y_in, Z_in, _, N = size(image)
     X_out = max(1, X_in ÷ scale)
     Y_out = max(1, Y_in ÷ scale)
     Z_out = max(1, Z_in ÷ scale)
@@ -141,7 +141,7 @@ function affine_transform(
     align_corners::Bool = true,
     interpolation::Symbol = :bilinear,
 ) where {T}
-    X_in, Y_in, C, N = size(image)
+    X_in, Y_in, _, _ = size(image)
     out_shape = shape === nothing ? (X_in, Y_in) : shape
 
     grid = affine_grid(theta, out_shape; align_corners = align_corners)
@@ -162,7 +162,7 @@ function affine_transform(
     align_corners::Bool = true,
     interpolation::Symbol = :bilinear,
 ) where {T}
-    X_in, Y_in, Z_in, C, N = size(image)
+    X_in, Y_in, Z_in, _, _ = size(image)
     out_shape = shape === nothing ? (X_in, Y_in, Z_in) : shape
 
     grid = affine_grid(theta, out_shape; align_corners = align_corners)

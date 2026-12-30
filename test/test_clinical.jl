@@ -393,7 +393,7 @@ const ArrayType = USE_GPU ? MtlArray : Array
         @test result.metadata[:static_size] == (X, Y, Z)
         @test result.metadata[:registration_resolution] == 2.0f0
         @test result.metadata[:registration_type] == :affine
-        @test result.metadata[:preserve_hu] == true
+        @test result.metadata[:preserve_hu]
     end
 
     @testset "register_clinical with preprocessing" begin
@@ -442,8 +442,8 @@ const ArrayType = USE_GPU ? MtlArray : Array
         )
 
         # Verify preprocessing was applied
-        @test result.metadata[:preprocess] == true
-        @test result.metadata[:center_of_mass_init] == true
+        @test result.metadata[:preprocess]
+        @test result.metadata[:center_of_mass_init]
         @test haskey(result.metadata, :preprocess_translation)
         @test haskey(result.metadata, :preprocess_com_moving)
         @test haskey(result.metadata, :preprocess_com_static)
@@ -486,7 +486,7 @@ const ArrayType = USE_GPU ? MtlArray : Array
         )
 
         # Verify preprocessing was not applied
-        @test result.metadata[:preprocess] == false
+        @test !result.metadata[:preprocess]
         @test !haskey(result.metadata, :preprocess_translation)
 
         # Verify registration still works
@@ -535,7 +535,7 @@ const ArrayType = USE_GPU ? MtlArray : Array
             verbose = false,
         )
 
-        @test result.metadata[:preprocess] == true
+        @test result.metadata[:preprocess]
         @test haskey(result.metadata, :preprocess_translation)
         @test size(result.moved_image.data) == size(moving.data)
     end

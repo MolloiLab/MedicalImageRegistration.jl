@@ -112,7 +112,6 @@ end
         )
 
         # Apply some transformation
-        moved_bilinear = transform(reg, input; interpolation = :bilinear)
         moved_nearest = transform(reg, input; interpolation = :nearest)
 
         # Nearest should preserve input values
@@ -314,13 +313,7 @@ end
         )
 
         # With bilinear output
-        moved_bilinear = register(
-            reg,
-            moving,
-            static;
-            verbose = false,
-            final_interpolation = :bilinear,
-        )
+        register(reg, moving, static; verbose = false, final_interpolation = :bilinear)
 
         # With nearest output (same optimization, different final interp)
         reset!(reg)

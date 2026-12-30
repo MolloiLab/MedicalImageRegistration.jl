@@ -329,7 +329,6 @@ end
 # Only run torchreg parity tests if torchreg is available
 const _torchreg_available = try
     using PythonCall
-    sys = pyimport("sys")
     pyimport("torchreg.affine")
     true
 catch
@@ -340,11 +339,8 @@ if _torchreg_available
     @testset "torchreg parity" begin
         using PythonCall
 
-        sys = pyimport("sys")
-
         torch = pyimport("torch")
         torchreg_affine = pyimport("torchreg.affine")
-        np = pyimport("numpy")
 
         @testset "2D compose_affine" begin
             torch.manual_seed(42)

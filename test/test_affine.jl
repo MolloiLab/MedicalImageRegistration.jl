@@ -37,7 +37,7 @@ end
             batch_size = 1,
             array_type = ArrayType,
         )
-        @test reg2d.is_3d == false
+        @test !reg2d.is_3d
         @test size(reg2d.translation) == (2, 1)
         @test size(reg2d.rotation) == (2, 2, 1)
         @test size(reg2d.zoom) == (2, 1)
@@ -57,7 +57,7 @@ end
             batch_size = 1,
             array_type = ArrayType,
         )
-        @test reg3d.is_3d == true
+        @test reg3d.is_3d
         @test size(reg3d.translation) == (3, 1)
         @test size(reg3d.rotation) == (3, 3, 1)
         @test size(reg3d.zoom) == (3, 1)
@@ -312,7 +312,6 @@ end
 @testset "AffineRegistration PyTorch Parity" begin
     # Import torchreg.affine
     torchreg_affine = pyimport("torchreg.affine")
-    F = pyimport("torch.nn.functional")
 
     # =========================================================================
     # compose_affine Parity Tests
@@ -903,7 +902,7 @@ end
                 with_shear = false,
             )
 
-            moved = register(reg, moving, static; verbose = false)
+            register(reg, moving, static; verbose = false)
 
             # Check convergence
             @test length(reg.loss_history) > 0
@@ -951,7 +950,7 @@ end
                 with_shear = false,
             )
 
-            moved = register(reg, moving, static; verbose = false)
+            register(reg, moving, static; verbose = false)
 
             @test length(reg.loss_history) > 0
             @test reg.loss_history[end] < reg.loss_history[1]
@@ -993,7 +992,7 @@ end
                 with_shear = false,
             )
 
-            moved = register(reg, moving, static; verbose = false)
+            register(reg, moving, static; verbose = false)
 
             @test reg.loss_history[end] < reg.loss_history[1]
         end

@@ -21,7 +21,7 @@ end
             @test size(img) == (64, 64, 1, 1)
             @test eltype(img) == Float32
             @test parent(img) === data
-            @test MedicalImageRegistration.is_3d(img) == false
+            @test !MedicalImageRegistration.is_3d(img)
             @test MedicalImageRegistration.spatial_size(img) == (64, 64)
             @test MedicalImageRegistration.spatial_spacing(img) == (1.0f0, 1.0f0)
         end
@@ -39,7 +39,7 @@ end
             img = PhysicalImage(data)
 
             @test size(img) == (64, 64, 32, 1, 1)
-            @test MedicalImageRegistration.is_3d(img) == true
+            @test MedicalImageRegistration.is_3d(img)
             @test MedicalImageRegistration.spatial_size(img) == (64, 64, 32)
             @test MedicalImageRegistration.spatial_spacing(img) == (1.0f0, 1.0f0, 1.0f0)
         end
@@ -120,10 +120,10 @@ end
             )
 
             # Check that z-coordinate respects 3mm spacing
-            x, y, z = MedicalImageRegistration.voxel_to_physical(img, 1, 1, 1)
+            _, _, z = MedicalImageRegistration.voxel_to_physical(img, 1, 1, 1)
             @test z ≈ 0.0f0
 
-            x, y, z = MedicalImageRegistration.voxel_to_physical(img, 1, 1, 11)
+            _, _, z = MedicalImageRegistration.voxel_to_physical(img, 1, 1, 11)
             @test z ≈ 30.0f0 # (11-1) * 3.0
         end
 

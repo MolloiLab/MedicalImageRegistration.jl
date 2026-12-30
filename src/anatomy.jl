@@ -1312,12 +1312,14 @@ function _focus(points, A, u, gu::_Grid{T}, reach, more) where {T}
         at = round.(Int, (Tuple(p) .- gu.first) ./ gu.mm)
         at in seen && continue
         push!(seen, at)
-        for k in max(0, at[3] - r):min(gu.n[3] - 1, at[3] + r), j in max(0, at[2] - r):min(
-                    gu.n[2] - 1,
-                    at[2] + r,
-                ), i in max(0, at[1] - r):min(gu.n[1] - 1, at[1] + r)
-            d = sqrt(T((i - at[1])^2 + (j - at[2])^2 + (k - at[3])^2)) * gu.mm[1] / T(reach)
-            d < 1 && (host[i + 1, j + 1, k + 1] = max(host[i + 1, j + 1, k + 1], 1 - d))
+        near = CartesianIndices(ntuple(
+            d -> max(0, at[d] - r):min(gu.n[d] - 1, at[d] + r),
+            3,
+        ))
+        for c in near
+            d = sqrt(T(sum(abs2, Tuple(c) .- at))) * gu.mm[1] / T(reach)
+            q = c + oneunit(c)
+            d < 1 && (host[q] = max(host[q], 1 - d))
         end
     end
     out = _new(u, T, gu.n)

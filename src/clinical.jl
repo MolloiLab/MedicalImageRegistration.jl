@@ -122,23 +122,28 @@ using Metal
 
 # Load cardiac CT scans with different parameters
 # Non-contrast: 3mm slice thickness, large FOV (350mm)
-non_contrast = PhysicalImage(Array{Float32}(volume1);
-    spacing=(0.7, 0.7, 3.0), origin=(-175.0, -175.0, 0.0))
+non_contrast = PhysicalImage(
+    Array{Float32}(volume1);
+    spacing = (0.7, 0.7, 3.0),
+    origin = (-175.0, -175.0, 0.0),
+)
 
 # Contrast CCTA: 0.5mm slice thickness, tight FOV (180mm)
-contrast = PhysicalImage(Array{Float32}(volume2);
-    spacing=(0.5, 0.5, 0.5), origin=(-90.0, -90.0, 50.0))
+contrast = PhysicalImage(
+    Array{Float32}(volume2);
+    spacing = (0.5, 0.5, 0.5),
+    origin = (-90.0, -90.0, 50.0),
+)
 
 # Register contrast (moving) to non-contrast (static)
-result = register_clinical(
-    contrast, non_contrast;
-    preprocess=true,              # Critical for FOV mismatch!
-    center_of_mass_init=true,     # Align hearts first
-    registration_resolution=2.0,  # 2mm isotropic for speed
-    loss_fn=mi_loss,              # Handles contrast difference
-    preserve_hu=true,             # Exact HU values in output
-    registration_type=:syn,       # Diffeomorphic for local deformation
-    verbose=true
+result = register_clinical(contrast, non_contrast;
+    preprocess = true, # Critical for FOV mismatch!
+    center_of_mass_init = true, # Align hearts first
+    registration_resolution = 2.0, # 2mm isotropic for speed
+    loss_fn = mi_loss, # Handles contrast difference
+    preserve_hu = true, # Exact HU values in output
+    registration_type = :syn, # Diffeomorphic for local deformation
+    verbose = true
 )
 
 # Result has exact HU values from original contrast CT
@@ -792,7 +797,7 @@ function _register_affine_3d(
     )
 
     # Register
-    moved = register(
+    register(
         reg,
         moving,
         static;
@@ -839,7 +844,7 @@ function _register_affine_2d(
         array_type = typeof(moving).name.wrapper,
     )
 
-    moved = register(
+    register(
         reg,
         moving,
         static;
@@ -881,7 +886,7 @@ function _register_syn_3d(
         array_type = typeof(moving).name.wrapper,
     )
 
-    moved_xy, moved_yx, flow_xy, flow_yx = register(
+    _, _, flow_xy, flow_yx = register(
         reg,
         moving,
         static;
@@ -909,8 +914,7 @@ function _resample_physical_to_size(
     target_size::NTuple{3, Int};
     interpolation::Symbol = :bilinear,
 ) where {T}
-    X_out, Y_out, Z_out = target_size
-    C, N = size(img.data, 4), size(img.data, 5)
+    _, N = size(img.data, 4), size(img.data, 5)
 
     # Create identity affine
     theta = _new(img.data, 3, 4, N)
@@ -934,8 +938,7 @@ function _resample_physical_to_size(
     target_size::NTuple{2, Int};
     interpolation::Symbol = :bilinear,
 ) where {T}
-    X_out, Y_out = target_size
-    C, N = size(img.data, 3), size(img.data, 4)
+    _, N = size(img.data, 3), size(img.data, 4)
 
     # Create identity affine
     theta = _new(img.data, 2, 3, N)
@@ -996,7 +999,7 @@ function _create_identity_grid_clinical(
     grid = _new(reference, 3, X, Y, Z, N)
 
     _each(grid) do idx
-        d, i, j, k, n = _linear_to_cartesian_5d_clinical(idx, X, Y, Z)
+        d, i, j, k, _ = _linear_to_cartesian_5d_clinical(idx, X, Y, Z)
 
         x_norm = T(2) * (T(i) - one(T)) / T(max(X - 1, 1)) - one(T)
         y_norm = T(2) * (T(j) - one(T)) / T(max(Y - 1, 1)) - one(T)
@@ -1024,7 +1027,7 @@ function _create_identity_grid_clinical_2d(
     grid = _new(reference, 2, X, Y, N)
 
     _each(grid) do idx
-        d, i, j, n = _linear_to_cartesian_4d_clinical(idx, X, Y)
+        d, i, j, _ = _linear_to_cartesian_4d_clinical(idx, X, Y)
 
         x_norm = T(2) * (T(i) - one(T)) / T(max(X - 1, 1)) - one(T)
         y_norm = T(2) * (T(j) - one(T)) / T(max(Y - 1, 1)) - one(T)
@@ -1085,7 +1088,7 @@ function _apply_displacement_2d(
     disp::AbstractArray{T, 4};
     interpolation::Symbol = :bilinear,
 ) where {T}
-    X, Y, C, N = size(image)
+    X, Y, _, N = size(image)
     X_d, Y_d, D, N_d = size(disp)
 
     @assert (X, Y) == (X_d, Y_d) "Spatial dimensions must match"
@@ -1105,7 +1108,7 @@ function _apply_displacement_2d(
 end
 
 function _create_displaced_grid_2d_clinical(disp::AbstractArray{T, 4}) where {T}
-    X, Y, D, N = size(disp)
+    X, Y, _, N = size(disp)
 
     grid = _new(disp, 2, X, Y, N)
 
@@ -1202,10 +1205,10 @@ or the same image at different time points.
 result = register_clinical(contrast, non_contrast)
 
 # Apply same transform to segmentation mask
-mask_transformed = transform_clinical(result, mask; interpolation=:nearest)
+mask_transformed = transform_clinical(result, mask; interpolation = :nearest)
 
 # Apply to another modality
-pet_transformed = transform_clinical(result, pet; interpolation=:bilinear)
+pet_transformed = transform_clinical(result, pet; interpolation = :bilinear)
 ```
 """
 function transform_clinical(

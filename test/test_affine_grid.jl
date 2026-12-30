@@ -209,7 +209,7 @@ end
         function weighted_sum(grid)
             # Weight by position to break symmetry
             total = 0.0f0
-            for n in 1:size(grid, 4), j in 1:size(grid, 3), i in 1:size(grid, 2)
+            for n in axes(grid, 4), j in axes(grid, 3), i in axes(grid, 2)
                 w = Float32(i + j)
                 total += w * grid[1, i, j, n]
             end

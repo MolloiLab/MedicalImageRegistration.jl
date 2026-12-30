@@ -13,6 +13,20 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Fatou formats and lints every Julia file (fatou.toml); docs/fatou.jl covers the Julia inside README, docs, docstrings and the notebook.
+  fatou:
+    name: Fatou
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jolars/fatou-action@v1
+        with:
+          version: v0.26.1
+      - uses: julia-actions/setup-julia@v2
+        with:
+          version: '1.12'
+      - run: julia --startup-file=no docs/fatou.jl
+
   test-cpu:
     name: Julia ${{ matrix.version }} - ${{ matrix.os }} (CPU)
     runs-on: ${{ matrix.os }}

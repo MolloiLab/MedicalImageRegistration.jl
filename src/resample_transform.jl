@@ -33,9 +33,9 @@ VALUES must be scaled by (target_size - 1) / (source_size - 1) for each axis.
 # Example
 ```julia
 # Register at 2mm isotropic (32³), apply at 0.5mm (128³)
-disp_lowres = register_at_lowres(moving, static)  # (32, 32, 32, 3, 1)
-disp_highres = resample_displacement(disp_lowres, (128, 128, 128))  # (128, 128, 128, 3, 1)
-moved = spatial_transform(moving_highres, disp_highres; interpolation=:nearest)
+disp_lowres = register_at_lowres(moving, static)                   # (32, 32, 32, 3, 1)
+disp_highres = resample_displacement(disp_lowres, (128, 128, 128)) # (128, 128, 128, 3, 1)
+moved = spatial_transform(moving_highres, disp_highres; interpolation = :nearest)
 ```
 """
 function resample_displacement(
@@ -43,7 +43,7 @@ function resample_displacement(
     target_size::NTuple{3, Int};
     interpolation::Symbol = :bilinear,
 ) where {T}
-    X_in, Y_in, Z_in, D, N = size(disp)
+    X_in, Y_in, Z_in, D, _ = size(disp)
     @assert D == 3 "Displacement field must have 3 channels"
 
     X_out, Y_out, Z_out = target_size
@@ -86,7 +86,7 @@ function resample_displacement(
     target_size::NTuple{2, Int};
     interpolation::Symbol = :bilinear,
 ) where {T}
-    X_in, Y_in, D, N = size(disp)
+    X_in, Y_in, D, _ = size(disp)
     @assert D == 2 "2D displacement field must have 2 channels"
 
     X_out, Y_out = target_size
@@ -126,7 +126,7 @@ function _create_resample_grid_for_disp(
     grid = _new(disp, 3, X_out, Y_out, Z_out, N)
 
     _each(grid) do idx
-        d, i, j, k, n = _linear_to_cartesian_5d_resample(idx, X_out, Y_out, Z_out)
+        d, i, j, k, _ = _linear_to_cartesian_5d_resample(idx, X_out, Y_out, Z_out)
 
         # Normalized coordinate in [-1, 1]
         x_norm = T(2) * (T(i) - one(T)) / T(max(X_out - 1, 1)) - one(T)
@@ -155,7 +155,7 @@ function _create_resample_grid_for_disp_2d(
     grid = _new(disp, 2, X_out, Y_out, N)
 
     _each(grid) do idx
-        d, i, j, n = _linear_to_cartesian_4d_resample(idx, X_out, Y_out)
+        d, i, j, _ = _linear_to_cartesian_4d_resample(idx, X_out, Y_out)
 
         x_norm = T(2) * (T(i) - one(T)) / T(max(X_out - 1, 1)) - one(T)
         y_norm = T(2) * (T(j) - one(T)) / T(max(Y_out - 1, 1)) - one(T)
@@ -181,11 +181,11 @@ function _scale_displacement_values(
     scale_y::T,
     scale_z::T,
 ) where {T}
-    X, Y, Z, D, N = size(disp)
+    X, Y, Z, D, _ = size(disp)
     output = _new(disp)
 
     _each(output) do idx
-        i, j, k, d, n = _linear_to_cartesian_5d_disp(idx, X, Y, Z, D)
+        _, _, _, d, _ = _linear_to_cartesian_5d_disp(idx, X, Y, Z, D)
 
         @inbounds val = disp[idx]
 
@@ -207,11 +207,11 @@ function _scale_displacement_values_2d(
     scale_x::T,
     scale_y::T,
 ) where {T}
-    X, Y, D, N = size(disp)
+    X, Y, D, _ = size(disp)
     output = _new(disp)
 
     _each(output) do idx
-        i, j, d, n = _linear_to_cartesian_4d_disp(idx, X, Y, D)
+        _, _, d, _ = _linear_to_cartesian_4d_disp(idx, X, Y, D)
 
         @inbounds val = disp[idx]
 
@@ -383,7 +383,6 @@ function upsample_affine_transform_physical(
 
     D = size(theta, 1)
     D_plus_1 = size(theta, 2)
-    N = size(theta, 3)
 
     output = _new(theta)
 
@@ -401,7 +400,7 @@ function upsample_affine_transform_physical(
     inv_scales = (inv_sx, inv_sy, inv_sz)
 
     _each(output) do idx
-        d, col, n = _linear_to_cartesian_3d_theta(idx, D, D_plus_1)
+        d, col, _ = _linear_to_cartesian_3d_theta(idx, D, D_plus_1)
 
         @inbounds val = theta[idx]
 
@@ -424,7 +423,6 @@ function upsample_affine_transform_physical(
 ) where {T}
     D = size(theta, 1)
     D_plus_1 = size(theta, 2)
-    N = size(theta, 3)
 
     output = _new(theta)
 
@@ -438,7 +436,7 @@ function upsample_affine_transform_physical(
     inv_scales = (inv_sx, inv_sy)
 
     _each(output) do idx
-        d, col, n = _linear_to_cartesian_3d_theta(idx, D, D_plus_1)
+        d, col, _ = _linear_to_cartesian_3d_theta(idx, D, D_plus_1)
 
         @inbounds val = theta[idx]
 
@@ -505,7 +503,7 @@ function invert_displacement(
     align_corners::Bool = true,
     padding_mode::Symbol = :border,
 ) where {T}
-    X, Y, Z, D, N = size(disp)
+    _, _, _, D, _ = size(disp)
     @assert D == 3 "Displacement field must have 3 channels"
 
     # Initialize with negative of input
@@ -542,7 +540,7 @@ function invert_displacement(
     align_corners::Bool = true,
     padding_mode::Symbol = :border,
 ) where {T}
-    X, Y, D, N = size(disp)
+    _, _, D, _ = size(disp)
     @assert D == 2 "2D displacement field must have 2 channels"
 
     inv_disp = _new(disp)
@@ -577,8 +575,6 @@ function _sample_at_displaced(
     align_corners::Bool = true,
     padding_mode::Symbol = :border,
 ) where {T}
-    X, Y, Z, D, N = size(disp)
-
     # Create grid: identity + offset
     grid = _create_displaced_grid_3d(offset_disp)
 
@@ -613,7 +609,7 @@ Create a sampling grid: identity + offset_disp.
 offset_disp is (X, Y, Z, 3, N), output grid is (3, X, Y, Z, N).
 """
 function _create_displaced_grid_3d(offset_disp::AbstractArray{T, 5}) where {T}
-    X, Y, Z, D, N = size(offset_disp)
+    X, Y, Z, _, N = size(offset_disp)
 
     grid = _new(offset_disp, 3, X, Y, Z, N)
 
@@ -642,7 +638,7 @@ function _create_displaced_grid_3d(offset_disp::AbstractArray{T, 5}) where {T}
 end
 
 function _create_displaced_grid_2d(offset_disp::AbstractArray{T, 4}) where {T}
-    X, Y, D, N = size(offset_disp)
+    X, Y, _, N = size(offset_disp)
 
     grid = _new(offset_disp, 2, X, Y, N)
 

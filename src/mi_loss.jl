@@ -55,9 +55,9 @@ All operations use AcceleratedKernels.jl and work on GPU arrays (MtlArray, CuArr
 
 # Example
 ```julia
-moving = MtlArray(rand(Float32, 64, 64, 64, 1, 1) .* 1000 .- 500)  # CT-like HU
+moving = MtlArray(rand(Float32, 64, 64, 64, 1, 1) .* 1000 .- 500) # CT-like HU
 static = MtlArray(rand(Float32, 64, 64, 64, 1, 1) .* 1000 .- 500)
-loss = mi_loss(moving, static)  # Returns negative MI
+loss = mi_loss(moving, static) # Returns negative MI
 ```
 """
 function mi_loss(
@@ -93,7 +93,7 @@ Same as `mi_loss`.
 
 # Example
 ```julia
-loss = nmi_loss(moving, static)  # Returns negative NMI in range [-1, 0]
+loss = nmi_loss(moving, static) # Returns negative NMI in range [-1, 0]
 ```
 """
 function nmi_loss(
@@ -573,8 +573,6 @@ function _∇mi_loss!(
 ) where {T}
     # Extract upstream gradient
     d_output = _extract_scalar(d_output_arr)
-
-    eps = T(1.0e-10)
 
     # Recompute histograms
     # Note: We avoid reassigning variables to prevent Core.Box issues with GPU closures

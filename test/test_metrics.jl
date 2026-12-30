@@ -443,11 +443,8 @@ end
 @testset "torchreg parity" begin
     using PythonCall
 
-    sys = pyimport("sys")
-
     torch = pyimport("torch")
     torchreg_metrics = pyimport("torchreg.metrics")
-    np = pyimport("numpy")
 
     @testset "dice_score parity 3D" begin
         torch.manual_seed(42)

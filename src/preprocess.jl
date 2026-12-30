@@ -36,7 +36,7 @@ COM_x = \\frac{\\sum_{i,j,k} (I_{i,j,k} - threshold) \\cdot x_{i,j,k}}{\\sum_{i,
 # Example
 ```julia
 # Compute COM for cardiac CT, excluding air/lung
-com = center_of_mass(ccta_image; threshold=-200f0)
+com = center_of_mass(ccta_image; threshold = -200.0f0)
 # Returns something like (0.0, 50.0, 70.0) mm near heart center
 ```
 """
@@ -329,7 +329,7 @@ end
 
 # Helper to get bounding box in physical coordinates
 function _get_bounding_box_3d(img::PhysicalImage{T, 5}) where {T}
-    X, Y, Z, C, N = size(img.data)
+    X, Y, Z, _, _ = size(img.data)
     ox, oy, oz = img.origin
     sx, sy, sz = img.spacing
 
@@ -340,7 +340,7 @@ function _get_bounding_box_3d(img::PhysicalImage{T, 5}) where {T}
 end
 
 function _get_bounding_box_2d(img::PhysicalImage{T, 4}) where {T}
-    X, Y, C, N = size(img.data)
+    X, Y, _, _ = size(img.data)
     ox, oy = img.origin[1], img.origin[2]
     sx, sy = spatial_spacing(img)
 
@@ -377,7 +377,7 @@ cropped = crop_to_overlap(img1, overlap)
 ```
 """
 function crop_to_overlap(image::PhysicalImage{T, 5}, region) where {T}
-    X, Y, Z, C, N = size(image.data)
+    X, Y, Z, _, _ = size(image.data)
     ox, oy, oz = image.origin
     sx, sy, sz = image.spacing
 
@@ -408,7 +408,7 @@ function crop_to_overlap(image::PhysicalImage{T, 5}, region) where {T}
 end
 
 function crop_to_overlap(image::PhysicalImage{T, 4}, region) where {T}
-    X, Y, C, N = size(image.data)
+    X, Y, _, _ = size(image.data)
     ox, oy = image.origin[1], image.origin[2]
     sx, sy = spatial_spacing(image)
 
@@ -443,7 +443,7 @@ function _crop_3d(
     k_start::Int,
     k_end::Int,
 ) where {T}
-    X_in, Y_in, Z_in, C, N = size(data)
+    _, _, _, C, N = size(data)
     X_out = i_end - i_start + 1
     Y_out = j_end - j_start + 1
     Z_out = k_end - k_start + 1
@@ -481,7 +481,7 @@ function _crop_2d(
     j_start::Int,
     j_end::Int,
 ) where {T}
-    X_in, Y_in, C, N = size(data)
+    _, _, C, N = size(data)
     X_out = i_end - i_start + 1
     Y_out = j_end - j_start + 1
 
@@ -515,10 +515,9 @@ end
     window_intensity(image; min_hu=-200f0, max_hu=1000f0)
     window_intensity(image::PhysicalImage; min_hu=-200f0, max_hu=1000f0)
 
-Clip intensity values to specified range.
+Clip the intensity of an array or a PhysicalImage to a range.
 
 # Arguments
-- `image`: Array or PhysicalImage to window
 - `min_hu`: Minimum intensity value (default -200 for soft tissue)
 - `max_hu`: Maximum intensity value (default 1000 for bone)
 
@@ -532,7 +531,7 @@ For CT registration, windowing reduces the influence of extreme values
 # Example
 ```julia
 # Window to soft tissue range
-windowed = window_intensity(ct_image; min_hu=-100f0, max_hu=300f0)
+windowed = window_intensity(ct_image; min_hu = -100.0f0, max_hu = 300.0f0)
 ```
 """
 function window_intensity(
@@ -628,11 +627,12 @@ Full preprocessing pipeline for clinical CT registration.
 ```julia
 # Full preprocessing for cardiac CT
 moving_prep, static_prep, info = preprocess_for_registration(
-    ccta_physical, nc_physical;
-    registration_resolution=2.0f0,
-    align_com=true,
-    crop_to_overlap=true,
-    window_hu=true
+    ccta_physical,
+    nc_physical;
+    registration_resolution = 2.0f0,
+    align_com = true,
+    crop_to_overlap = true,
+    window_hu = true,
 )
 
 # Check preprocessing info

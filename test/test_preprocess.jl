@@ -227,7 +227,7 @@ end
             origin = (0.0f0, 0.0f0),
         )
 
-        aligned, translation = align_centers(moving, static; threshold = -200.0f0)
+        aligned, _ = align_centers(moving, static; threshold = -200.0f0)
 
         com_static = center_of_mass(static; threshold = -200.0f0)
         com_aligned = center_of_mass(aligned; threshold = -200.0f0)
@@ -594,7 +594,7 @@ end
             origin = (-25.0f0, -25.0f0),
         )
 
-        moving_prep, static_prep, info = preprocess_for_registration(
+        moving_prep, static_prep, _ = preprocess_for_registration(
             moving,
             static;
             registration_resolution = 1.0f0,

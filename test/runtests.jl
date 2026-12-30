@@ -12,8 +12,8 @@ include("test_enzyme.jl")
 # Check if PythonCall and torch are available for parity testing
 const PYTHON_AVAILABLE = try
     using PythonCall
-    torch = pyimport("torch")
-    np = pyimport("numpy")
+    pyimport("torch")
+    pyimport("numpy")
     true
 catch e
     @warn "PythonCall/PyTorch not available - parity tests will be skipped" exception = e

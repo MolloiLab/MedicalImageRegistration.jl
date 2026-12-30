@@ -21,10 +21,10 @@ Image with physical coordinate information for proper handling of anisotropic vo
 # Constructor
 ```julia
 # 3D image with 0.5mm x 0.5mm x 3mm voxels
-img = PhysicalImage(data; spacing=(0.5, 0.5, 3.0), origin=(0.0, 0.0, 0.0))
+img = PhysicalImage(data; spacing = (0.5, 0.5, 3.0), origin = (0.0, 0.0, 0.0))
 
 # the same from a plain volume (X, Y, Z)
-img = PhysicalImage(volume; spacing=(0.5, 0.5, 3.0))
+img = PhysicalImage(volume; spacing = (0.5, 0.5, 3.0))
 
 # 2D image with default 1mm isotropic spacing
 img = PhysicalImage(data_2d)
@@ -306,7 +306,7 @@ coordinates (mm), then converted back to normalized coordinates for grid_sample.
 ```julia
 # 3D image with anisotropic spacing (0.5mm × 0.5mm × 3mm)
 spacing = (0.5f0, 0.5f0, 3.0f0)
-theta = create_identity_affine(3, 1)  # Identity transform
+theta = create_identity_affine(3, 1) # Identity transform
 grid = affine_grid_physical(theta, (128, 128, 50), spacing)
 ```
 
@@ -602,7 +602,7 @@ function _resample_3d(
     target_spacing::NTuple{3, T},
     interpolation::Symbol,
 ) where {T}
-    X, Y, Z, C, N = size(img.data)
+    X, Y, Z, _, N = size(img.data)
     sx, sy, sz = img.spacing
     target_sx, target_sy, target_sz = target_spacing
 
@@ -646,7 +646,7 @@ function _resample_2d(
     target_spacing::NTuple{2, T},
     interpolation::Symbol,
 ) where {T}
-    X, Y, C, N = size(img.data)
+    X, Y, _, _ = size(img.data)
     sx, sy = spatial_spacing(img)
     target_sx, target_sy = target_spacing
 
@@ -691,7 +691,7 @@ function _create_resample_grid_3d(
     target_spacing::NTuple{3, T},
     target_origin::NTuple{3, T},
 ) where {T}
-    X_in, Y_in, Z_in, C, N = size(input)
+    X_in, Y_in, Z_in, _, N = size(input)
     X_out, Y_out, Z_out = target_size
 
     # Pre-compute normalization factors (use max(X-1, 1) to avoid division by zero)
@@ -708,7 +708,7 @@ function _create_resample_grid_3d(
     grid = _new(input, 3, X_out, Y_out, Z_out, N)
 
     _each(grid) do idx
-        coord, i, j, k, n = _linear_to_cartesian_5d_phys(idx, X_out, Y_out, Z_out)
+        coord, i, j, k, _ = _linear_to_cartesian_5d_phys(idx, X_out, Y_out, Z_out)
 
         # Physical position in target space
         phys_x = tgt_or_x + (T(i) - one(T)) * tgt_sp_x
@@ -745,7 +745,7 @@ function _create_resample_grid_2d(
     target_spacing::NTuple{2, T},
     target_origin::NTuple{2, T},
 ) where {T}
-    X_in, Y_in, C, N = size(input)
+    X_in, Y_in, _, N = size(input)
     X_out, Y_out = target_size
 
     # Pre-compute normalization factors
@@ -761,7 +761,7 @@ function _create_resample_grid_2d(
     grid = _new(input, 2, X_out, Y_out, N)
 
     _each(grid) do idx
-        coord, i, j, n = _linear_to_cartesian_4d_phys(idx, X_out, Y_out)
+        coord, i, j, _ = _linear_to_cartesian_4d_phys(idx, X_out, Y_out)
 
         # Physical position in target space
         phys_x = tgt_or_x + (T(i) - one(T)) * tgt_sp_x

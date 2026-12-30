@@ -44,8 +44,8 @@ Generate a sampling grid from an affine transformation matrix.
 ```julia
 # Create identity transformation
 theta = zeros(Float32, 2, 3, 1)
-theta[1, 1, 1] = 1.0f0  # scale x
-theta[2, 2, 1] = 1.0f0  # scale y
+theta[1, 1, 1] = 1.0f0 # scale x
+theta[2, 2, 1] = 1.0f0 # scale y
 
 # Generate grid for 64x64 output
 grid = affine_grid(theta, (64, 64))
@@ -270,7 +270,7 @@ function _∇affine_grid_theta_2d!(
     d_grid::AbstractArray{T, 4},
     ::Val{AC},
 ) where {T, AC}
-    _, X_out, Y_out, N = Base.size(d_grid)
+    _, X_out, Y_out, _ = Base.size(d_grid)
 
     # For each element in d_grid, accumulate gradient to corresponding theta elements
     # d_grid[1, i, j, n] contributes to theta[1, :, n]
@@ -309,7 +309,7 @@ function _∇affine_grid_theta_3d!(
     d_grid::AbstractArray{T, 5},
     ::Val{AC},
 ) where {T, AC}
-    _, X_out, Y_out, Z_out, N = Base.size(d_grid)
+    _, X_out, Y_out, Z_out, _ = Base.size(d_grid)
 
     places = _places(d_theta)
     _each(d_grid) do idx

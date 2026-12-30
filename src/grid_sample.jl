@@ -552,7 +552,7 @@ function _∇grid_sample_input_2d!(
     ::Val{AC},
 ) where {T, PM <: AbstractPaddingMode, AC}
     X_in, Y_in = size(d_input, 1), size(d_input, 2)
-    _, X_out, Y_out, N = size(grid)
+    _, X_out, Y_out, _ = size(grid)
     C = size(d_output, 3)
 
     _each(d_output) do idx
@@ -632,7 +632,7 @@ function _∇grid_sample_grid_2d!(
     ::PM,
     ::Val{AC},
 ) where {T, PM <: AbstractPaddingMode, AC}
-    X_in, Y_in, C, N = size(input)
+    X_in, Y_in, C, _ = size(input)
     _, X_out, Y_out, _ = size(grid)
 
     _each(d_output) do idx
@@ -696,7 +696,7 @@ function _∇grid_sample_input_3d!(
     ::Val{AC},
 ) where {T, PM <: AbstractPaddingMode, AC}
     X_in, Y_in, Z_in = size(d_input, 1), size(d_input, 2), size(d_input, 3)
-    _, X_out, Y_out, Z_out, N = size(grid)
+    _, X_out, Y_out, Z_out, _ = size(grid)
     C = size(d_output, 4)
 
     _each(d_output) do idx
@@ -886,7 +886,7 @@ function _∇grid_sample_grid_3d!(
     ::PM,
     ::Val{AC},
 ) where {T, PM <: AbstractPaddingMode, AC}
-    X_in, Y_in, Z_in, C, N = size(input)
+    X_in, Y_in, Z_in, C, _ = size(input)
     _, X_out, Y_out, Z_out, _ = size(grid)
 
     _each(d_output) do idx

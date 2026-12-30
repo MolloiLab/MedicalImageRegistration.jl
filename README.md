@@ -79,7 +79,8 @@ average(flow, region) = mean(filter(!isnan, flow[region])) # maps are NaN outsid
 
 # In a region: no map is moved. This is the most exact way.
 stress_regions = transform_labels(motion, rest_regions)
-reserve = average(stress_flow, stress_regions .== 1) / average(rest_flow, rest_regions .== 1)
+reserve = average(stress_flow, stress_regions .== 1) /
+    average(rest_flow, rest_regions .== 1)
 
 # In every voxel: one map is moved, once.
 rest_moved = transform_image(motion, rest_flow; outside = NaN)
@@ -113,7 +114,7 @@ The hearts were squeezed by 0 to 15 mm. None of these patients was used to choos
 Write it as plain Julia. [Enzyme.jl](https://github.com/EnzymeAD/Enzyme.jl) finds the gradient, on the CPU and the GPU. The first GPU call with a new loss compiles for up to a minute.
 
 ```julia
-smooth_absolute(moved, static) = sum(sqrt.((moved .- static).^2 .+ 0.01f0)) / length(moved)
+smooth_absolute(moved, static) = sum(sqrt, (moved .- static).^2 .+ 0.01f0) / length(moved)
 
 motion = register_anatomy(moving, static; loss = smooth_absolute)
 ```

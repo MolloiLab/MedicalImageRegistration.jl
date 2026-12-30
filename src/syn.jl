@@ -75,7 +75,7 @@ function spatial_transform(
     padding_mode::Symbol = :border,
     interpolation::Symbol = :bilinear,
 ) where {T}
-    X, Y, Z, C, N = size(x)
+    X, Y, Z, _, N = size(x)
     X_v, Y_v, Z_v, D, N_v = size(v)
 
     @assert (X, Y, Z) == (X_v, Y_v, Z_v) "Spatial dimensions must match"
@@ -116,7 +116,7 @@ function _permute_velocity_to_grid!(
     v_perm::AbstractArray{T, 5},
     v::AbstractArray{T, 5},
 ) where {T}
-    X, Y, Z, D, N = size(v)
+    X, Y, Z, D, _ = size(v)
 
     _each(v) do idx
         i, j, k, d, n = _linear_to_cartesian_5d_syn(idx, X, Y, Z, D)
@@ -332,7 +332,7 @@ function gauss_smoothing(
     sigma::AbstractVector{T};
     kernel_size::Union{Nothing, NTuple{3, Int}} = nothing,
 ) where {T}
-    X, Y, Z, C, N = size(x)
+    X, Y, Z, _, _ = size(x)
 
     # Skip if sigma is too small
     if all(s -> s < T(0.1), sigma)
@@ -375,7 +375,6 @@ function _gauss_smooth_axis(
         return copy(x)
     end
 
-    X, Y, Z, C, N = size(x)
     output = _new(x)
 
     # Compute 1D Gaussian kernel on CPU then transfer
@@ -410,7 +409,7 @@ function _apply_1d_conv!(
     half_k::Int,
     axis::Int,
 ) where {T}
-    X, Y, Z, C, N = size(x)
+    X, Y, Z, C, _ = size(x)
     kernel_size = length(kernel)
 
     _each(output) do idx
@@ -475,7 +474,7 @@ function _∇gauss_smooth_axis(
     axis::Int,
 ) where {T}
     sigma < T(0.1) && return copy(g)
-    X, Y, Z, C, N = size(g)
+    X, Y, Z, C, _ = size(g)
     len = (X, Y, Z)[axis]
     w = T[exp(-T(o)^2 / (2 * sigma^2)) for o in -half_k:half_k]
     w ./= sum(w)
@@ -538,7 +537,7 @@ end
 Sum of the squared strain over the inner voxels.
 """
 function _total_elasticity(flow::AbstractArray{T, 5}, mu::T, lam::T) where {T}
-    X, Y, Z, D, N = size(flow)
+    X, Y, Z, _, N = size(flow)
 
     # Create temporary array for per-element losses
     elem_losses = _new(flow, X, Y, Z, N)
@@ -620,7 +619,7 @@ function _∇spatial_transform_v!(
     align_corners::Bool = true,
     padding_mode::Symbol = :border,
 ) where {T}
-    X, Y, Z, C, N = size(x)
+    X, Y, Z, _, N = size(x)
 
     # Create identity grid and combined grid
     id_grid = _create_identity_grid_3d((X, Y, Z), v)
@@ -653,7 +652,7 @@ function _permute_grid_to_velocity!(
     v::AbstractArray{T, 5},
     grid::AbstractArray{T, 5},
 ) where {T}
-    _, X, Y, Z, N = size(grid)
+    _, X, Y, Z, _ = size(grid)
 
     _each(v) do idx
         i, j, k, d, n = _linear_to_cartesian_5d_syn(idx, X, Y, Z, 3)
@@ -771,7 +770,7 @@ function _∇warp_displacement!(
     align_corners::Bool = true,
     padding_mode::Symbol = :border,
 ) where {T}
-    X, Y, Z, D, N = size(v1)
+    X, Y, Z, _, N = size(v1)
 
     # Create grid from v2
     id_grid = _create_identity_grid_3d((X, Y, Z), v1)
@@ -893,9 +892,9 @@ Holds configuration and learned parameters for SyN diffeomorphic registration.
 using Metal
 
 reg = SyNRegistration{Float32}(
-    scales=(4, 2, 1),
-    iterations=(30, 30, 10),
-    array_type=MtlArray
+    scales = (4, 2, 1),
+    iterations = (30, 30, 10),
+    array_type = MtlArray,
 )
 
 moved = register(reg, moving, static)
@@ -1133,7 +1132,7 @@ function fit!(
     static::AbstractArray{T, 5};
     loss_fn = mse_loss,
 ) where {T}
-    X_s, Y_s, Z_s, C, N = size(static)
+    X_s, Y_s, Z_s, _, _ = size(static)
     static_shape = (X_s, Y_s, Z_s)
 
     # Initialize velocity fields if not already done

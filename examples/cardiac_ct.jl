@@ -18,8 +18,8 @@ end
 
 # ╔═╡ a987dd55-059d-4a21-9bcc-9440b1899ed1
 begin
-	import Pkg
-	Pkg.activate(@__DIR__)
+    import Pkg
+    Pkg.activate(@__DIR__)
 end
 
 # ╔═╡ c41f6864-09ef-4e45-a62a-4d63dc6cd9b2
@@ -44,16 +44,16 @@ md"""
 
 # ╔═╡ ceea726d-db0f-4050-a00f-3e679dfe5c68
 begin
-	# DICOM tag hex codes
-	const TAG_RESCALE_INTERCEPT = (0x0028, 0x1052)
-	const TAG_RESCALE_SLOPE = (0x0028, 0x1053)
-	const TAG_PIXEL_SPACING = (0x0028, 0x0030)
-	const TAG_SLICE_THICKNESS = (0x0018, 0x0050)
-	const TAG_IMAGE_POSITION = (0x0020, 0x0032)
-	const TAG_IMAGE_ORIENTATION = (0x0020, 0x0037)
-	const TAG_ROWS = (0x0028, 0x0010)
-	const TAG_COLUMNS = (0x0028, 0x0011)
-	const TAG_PIXEL_DATA = (0x7FE0, 0x0010)
+    # DICOM tag hex codes
+    const TAG_RESCALE_INTERCEPT = (0x0028, 0x1052)
+    const TAG_RESCALE_SLOPE = (0x0028, 0x1053)
+    const TAG_PIXEL_SPACING = (0x0028, 0x0030)
+    const TAG_SLICE_THICKNESS = (0x0018, 0x0050)
+    const TAG_IMAGE_POSITION = (0x0020, 0x0032)
+    const TAG_IMAGE_ORIENTATION = (0x0020, 0x0037)
+    const TAG_ROWS = (0x0028, 0x0010)
+    const TAG_COLUMNS = (0x0028, 0x0011)
+    const TAG_PIXEL_DATA = (0x7FE0, 0x0010)
 end
 
 # ╔═╡ e670750f-b885-401d-ba4c-30f18a0442af
@@ -62,32 +62,32 @@ Extract metadata from a single DICOM slice.
 Returns rescale parameters, spatial information, and image dimensions.
 """
 function get_dicom_metadata(dcm)
-	# Rescale parameters (required for HU conversion)
-	rescale_slope = get(dcm, TAG_RESCALE_SLOPE, 1.0)
-	rescale_intercept = get(dcm, TAG_RESCALE_INTERCEPT, 0.0)
+    # Rescale parameters (required for HU conversion)
+    rescale_slope = get(dcm, TAG_RESCALE_SLOPE, 1.0)
+    rescale_intercept = get(dcm, TAG_RESCALE_INTERCEPT, 0.0)
 
-	# Spatial information
-	pixel_spacing = get(dcm, TAG_PIXEL_SPACING, [1.0, 1.0])  # [row, col] in mm
-	slice_thickness = get(dcm, TAG_SLICE_THICKNESS, 1.0)  # mm
+    # Spatial information
+    pixel_spacing = get(dcm, TAG_PIXEL_SPACING, [1.0, 1.0]) # [row, col] in mm
+    slice_thickness = get(dcm, TAG_SLICE_THICKNESS, 1.0)    # mm
 
-	# Position and orientation
-	image_position = get(dcm, TAG_IMAGE_POSITION, [0.0, 0.0, 0.0])
-	image_orientation = get(dcm, TAG_IMAGE_ORIENTATION, [1.0, 0.0, 0.0, 0.0, 1.0, 0.0])
+    # Position and orientation
+    image_position = get(dcm, TAG_IMAGE_POSITION, [0.0, 0.0, 0.0])
+    image_orientation = get(dcm, TAG_IMAGE_ORIENTATION, [1.0, 0.0, 0.0, 0.0, 1.0, 0.0])
 
-	# Image dimensions
-	rows = dcm[TAG_ROWS]
-	cols = dcm[TAG_COLUMNS]
+    # Image dimensions
+    rows = dcm[TAG_ROWS]
+    cols = dcm[TAG_COLUMNS]
 
-	return (
-		rescale_slope = Float32(rescale_slope),
-		rescale_intercept = Float32(rescale_intercept),
-		pixel_spacing = Float32.(pixel_spacing),
-		slice_thickness = Float32(slice_thickness),
-		image_position = Float32.(image_position),
-		image_orientation = Float32.(image_orientation),
-		rows = rows,
-		cols = cols
-	)
+    return (
+        rescale_slope = Float32(rescale_slope),
+        rescale_intercept = Float32(rescale_intercept),
+        pixel_spacing = Float32.(pixel_spacing),
+        slice_thickness = Float32(slice_thickness),
+        image_position = Float32.(image_position),
+        image_orientation = Float32.(image_orientation),
+        rows = rows,
+        cols = cols,
+    )
 end
 
 # ╔═╡ 046e3d1d-cd6f-4b06-bb80-65ff7ea60fcf
@@ -95,8 +95,8 @@ end
 Sort DICOM slices by z-position (Image Position Patient).
 """
 function sort_slices_by_position(dcms)
-	sorted = sort(dcms, by = dcm -> dcm[TAG_IMAGE_POSITION][3])
-	return sorted
+    sorted = sort(dcms, by = dcm -> dcm[TAG_IMAGE_POSITION][3])
+    return sorted
 end
 
 # ╔═╡ 4c66ad49-3fdf-408b-807b-c0cbe786937f
@@ -111,85 +111,93 @@ Returns a NamedTuple with:
 - size_voxels: (nx, ny, nz) number of voxels
 - size_mm: (sx, sy, sz) physical size in mm
 """
-function load_dicom_volume(dcms; dtype=Float32)
-	# Sort slices by z-position
-	sorted_dcms = sort_slices_by_position(dcms)
+function load_dicom_volume(dcms; dtype = Float32)
+    # Sort slices by z-position
+    sorted_dcms = sort_slices_by_position(dcms)
 
-	# Get metadata from first slice
-	meta = get_dicom_metadata(sorted_dcms[1])
+    # Get metadata from first slice
+    meta = get_dicom_metadata(sorted_dcms[1])
 
-	# Get number of slices
-	n_slices = length(sorted_dcms)
+    # Get number of slices
+    n_slices = length(sorted_dcms)
 
-	# Pre-allocate volume: (X, Y, Z, C, N) for MedicalImageRegistration
-	# DICOM stores as (rows, cols) which is (Y, X), so we transpose
-	volume = zeros(dtype, meta.cols, meta.rows, n_slices, 1, 1)
+    # Pre-allocate volume: (X, Y, Z, C, N) for MedicalImageRegistration
+    # DICOM stores as (rows, cols) which is (Y, X), so we transpose
+    volume = zeros(dtype, meta.cols, meta.rows, n_slices, 1, 1)
 
-	# Load each slice and apply rescale
-	for (i, dcm) in enumerate(sorted_dcms)
-		# Get pixel data (stored as rows x cols)
-		pixel_data = dcm[TAG_PIXEL_DATA]
+    # Load each slice and apply rescale
+    for (i, dcm) in enumerate(sorted_dcms)
+        # Get pixel data (stored as rows x cols)
+        pixel_data = dcm[TAG_PIXEL_DATA]
 
-		# Get rescale parameters (may vary per slice, though usually constant)
-		slope = get(dcm, TAG_RESCALE_SLOPE, 1.0)
-		intercept = get(dcm, TAG_RESCALE_INTERCEPT, 0.0)
+        # Get rescale parameters (may vary per slice, though usually constant)
+        slope = get(dcm, TAG_RESCALE_SLOPE, 1.0)
+        intercept = get(dcm, TAG_RESCALE_INTERCEPT, 0.0)
 
-		# Apply rescale to get HU values: HU = pixel * slope + intercept
-		hu_slice = dtype.(pixel_data) .* dtype(slope) .+ dtype(intercept)
+        # Apply rescale to get HU values: HU = pixel * slope + intercept
+        hu_slice = dtype.(pixel_data) .* dtype(slope) .+ dtype(intercept)
 
-		# Store in volume (transpose to go from row-major to col-major)
-		# DICOM is (row, col) = (Y, X), Julia convention is (X, Y)
-		volume[:, :, i, 1, 1] = permutedims(hu_slice, (2, 1))
-	end
+        # Store in volume (transpose to go from row-major to col-major)
+        # DICOM is (row, col) = (Y, X), Julia convention is (X, Y)
+        volume[:, :, i, 1, 1] = permutedims(hu_slice, (2, 1))
+    end
 
-	# Calculate z-spacing from actual slice positions
-	if n_slices > 1
-		z_pos_first = sorted_dcms[1][TAG_IMAGE_POSITION][3]
-		z_pos_last = sorted_dcms[end][TAG_IMAGE_POSITION][3]
-		z_spacing = abs(z_pos_last - z_pos_first) / (n_slices - 1)
-	else
-		z_spacing = meta.slice_thickness
-	end
+    # Calculate z-spacing from actual slice positions
+    if n_slices > 1
+        z_pos_first = sorted_dcms[1][TAG_IMAGE_POSITION][3]
+        z_pos_last = sorted_dcms[end][TAG_IMAGE_POSITION][3]
+        z_spacing = abs(z_pos_last - z_pos_first) / (n_slices - 1)
+    else
+        z_spacing = meta.slice_thickness
+    end
 
-	# Return volume and complete metadata
-	return (
-		volume = volume,
-		spacing = (meta.pixel_spacing[2], meta.pixel_spacing[1], z_spacing),  # (x, y, z) in mm
-		origin = Tuple(meta.image_position),
-		orientation = meta.image_orientation,
-		size_voxels = size(volume)[1:3],
-		size_mm = (meta.pixel_spacing[2] * meta.cols, meta.pixel_spacing[1] * meta.rows, z_spacing * n_slices)
-	)
+    # Return volume and complete metadata
+    return (
+        volume = volume,
+        spacing = (
+            meta.pixel_spacing[2],
+            meta.pixel_spacing[1],
+            z_spacing,
+        ), # (x, y, z) in mm
+        origin = Tuple(meta.image_position),
+        orientation = meta.image_orientation,
+        size_voxels = size(volume)[1:3],
+        size_mm = (
+            meta.pixel_spacing[2] * meta.cols,
+            meta.pixel_spacing[1] * meta.rows,
+            z_spacing * n_slices,
+        ),
+    )
 end
 
 # ╔═╡ f1a2b3c4-d5e6-4f7a-8b9c-0d1e2f3a4b5c
 begin
-	"""
+    """
 	Normalize image to [0, 1] for visualization using a fixed HU window.
 	Default window: [-200, 400] HU (good for soft tissue CT).
 	"""
-	function normalize_for_vis(img; min_hu=-200f0, max_hu=400f0)
-		return clamp.((img .- min_hu) ./ (max_hu - min_hu), 0f0, 1f0)
-	end
+	function normalize_for_vis(img; min_hu = -200.0f0, max_hu = 400.0f0)
+        return clamp.((img .- min_hu) ./ (max_hu - min_hu), 0.0f0, 1.0f0)
+    end
 
-	"""
+    """
 	Create a checkerboard overlay of two 2D images for visual comparison.
 	Alternating blocks show img1 and img2 - good alignment shows smooth transitions.
 	"""
-	function checkerboard_overlay(img1, img2; block_size=16)
-		result = similar(img1)
-		X, Y = size(img1, 1), size(img1, 2)
-		for j in 1:Y, i in 1:X
-			block_x = div(i - 1, block_size)
-			block_y = div(j - 1, block_size)
-			if mod(block_x + block_y, 2) == 0
-				result[i, j] = img1[i, j]
-			else
-				result[i, j] = img2[i, j]
-			end
-		end
-		return result
-	end
+	function checkerboard_overlay(img1, img2; block_size = 16)
+        result = similar(img1)
+        X, Y = size(img1, 1), size(img1, 2)
+        for j in 1:Y, i in 1:X
+            block_x = div(i - 1, block_size)
+            block_y = div(j - 1, block_size)
+            if mod(block_x + block_y, 2) == 0
+                result[i, j] = img1[i, j]
+            else
+                result[i, j] = img2[i, j]
+            end
+        end
+        return result
+    end
 end
 
 # ╔═╡ 14f2d0b4-89b0-4b8c-b9cd-3c637d6a6fd4
@@ -224,37 +232,69 @@ No preprocessing -- just examine both volumes to understand the registration cha
 
 # ╔═╡ 10000001-0001-0001-0001-000000000002
 begin
-	# Compute physical extents for overlap calculation
-	nc_x_range = (nc_data.origin[1], nc_data.origin[1] + (nc_data.size_voxels[1] - 1) * nc_data.spacing[1])
-	nc_y_range = (nc_data.origin[2], nc_data.origin[2] + (nc_data.size_voxels[2] - 1) * nc_data.spacing[2])
-	nc_z_range = (nc_data.origin[3], nc_data.origin[3] + (nc_data.size_voxels[3] - 1) * nc_data.spacing[3])
+    # Compute physical extents for overlap calculation
+    nc_x_range = (
+        nc_data.origin[1],
+        nc_data.origin[1] + (nc_data.size_voxels[1] - 1) * nc_data.spacing[1],
+    )
+    nc_y_range = (
+        nc_data.origin[2],
+        nc_data.origin[2] + (nc_data.size_voxels[2] - 1) * nc_data.spacing[2],
+    )
+    nc_z_range = (
+        nc_data.origin[3],
+        nc_data.origin[3] + (nc_data.size_voxels[3] - 1) * nc_data.spacing[3],
+    )
 
-	ccta_x_range = (ccta_data.origin[1], ccta_data.origin[1] + (ccta_data.size_voxels[1] - 1) * ccta_data.spacing[1])
-	ccta_y_range = (ccta_data.origin[2], ccta_data.origin[2] + (ccta_data.size_voxels[2] - 1) * ccta_data.spacing[2])
-	ccta_z_range = (ccta_data.origin[3], ccta_data.origin[3] + (ccta_data.size_voxels[3] - 1) * ccta_data.spacing[3])
+    ccta_x_range = (
+        ccta_data.origin[1],
+        ccta_data.origin[1] + (ccta_data.size_voxels[1] - 1) * ccta_data.spacing[1],
+    )
+    ccta_y_range = (
+        ccta_data.origin[2],
+        ccta_data.origin[2] + (ccta_data.size_voxels[2] - 1) * ccta_data.spacing[2],
+    )
+    ccta_z_range = (
+        ccta_data.origin[3],
+        ccta_data.origin[3] + (ccta_data.size_voxels[3] - 1) * ccta_data.spacing[3],
+    )
 
-	# Overlap in each dimension
-	overlap_x = max(0f0, min(nc_x_range[2], ccta_x_range[2]) - max(nc_x_range[1], ccta_x_range[1]))
-	overlap_y = max(0f0, min(nc_y_range[2], ccta_y_range[2]) - max(nc_y_range[1], ccta_y_range[1]))
-	overlap_z = max(0f0, min(nc_z_range[2], ccta_z_range[2]) - max(nc_z_range[1], ccta_z_range[1]))
+    # Overlap in each dimension
+    overlap_x = max(
+        0.0f0,
+        min(nc_x_range[2], ccta_x_range[2]) - max(nc_x_range[1], ccta_x_range[1]),
+    )
+    overlap_y = max(
+        0.0f0,
+        min(nc_y_range[2], ccta_y_range[2]) - max(nc_y_range[1], ccta_y_range[1]),
+    )
+    overlap_z = max(
+        0.0f0,
+        min(nc_z_range[2], ccta_z_range[2]) - max(nc_z_range[1], ccta_z_range[1]),
+    )
 
-	nc_extent_x = nc_x_range[2] - nc_x_range[1]
-	nc_extent_y = nc_y_range[2] - nc_y_range[1]
-	nc_extent_z = nc_z_range[2] - nc_z_range[1]
+    nc_extent_x = nc_x_range[2] - nc_x_range[1]
+    nc_extent_y = nc_y_range[2] - nc_y_range[1]
+    nc_extent_z = nc_z_range[2] - nc_z_range[1]
 
-	ccta_extent_x = ccta_x_range[2] - ccta_x_range[1]
-	ccta_extent_y = ccta_y_range[2] - ccta_y_range[1]
-	ccta_extent_z = ccta_z_range[2] - ccta_z_range[1]
+    ccta_extent_x = ccta_x_range[2] - ccta_x_range[1]
+    ccta_extent_y = ccta_y_range[2] - ccta_y_range[1]
+    ccta_extent_z = ccta_z_range[2] - ccta_z_range[1]
 
-	# Use minimum extent per dimension for overlap %
-	pct_x = overlap_x / min(nc_extent_x, ccta_extent_x) * 100
-	pct_y = overlap_y / min(nc_extent_y, ccta_extent_y) * 100
-	pct_z = overlap_z / min(nc_extent_z, ccta_extent_z) * 100
-	pct_overall = (overlap_x * overlap_y * overlap_z) / min(nc_extent_x * nc_extent_y * nc_extent_z, ccta_extent_x * ccta_extent_y * ccta_extent_z) * 100
+    # Use minimum extent per dimension for overlap %
+    pct_x = overlap_x / min(nc_extent_x, ccta_extent_x) * 100
+    pct_y = overlap_y / min(nc_extent_y, ccta_extent_y) * 100
+    pct_z = overlap_z / min(nc_extent_z, ccta_extent_z) * 100
+    pct_overall = (overlap_x * overlap_y * overlap_z) /
+        min(
+            nc_extent_x * nc_extent_y * nc_extent_z,
+            ccta_extent_x * ccta_extent_y * ccta_extent_z,
+        ) *
+        100
 
-	dx = ccta_data.origin[1] - nc_data.origin[1]
-	dy = ccta_data.origin[2] - nc_data.origin[2]
-	dz = ccta_data.origin[3] - nc_data.origin[3]
+    dx = ccta_data.origin[1] - nc_data.origin[1]
+    dy = ccta_data.origin[2] - nc_data.origin[2]
+    dz = ccta_data.origin[3] - nc_data.origin[3]
 end
 
 # ╔═╡ 10000001-0001-0001-0001-000000000006
@@ -281,37 +321,56 @@ We pick a physical z-position that exists in BOTH volumes (the midpoint of the z
 
 # ╔═╡ 10000001-0001-0001-0001-000000000004
 begin
-	# Find a matching physical z-position: use midpoint of the z-overlap region
-	z_overlap_min = max(nc_z_range[1], ccta_z_range[1])
-	z_overlap_max = min(nc_z_range[2], ccta_z_range[2])
-	z_match_phys = (z_overlap_min + z_overlap_max) / 2
+    # Find a matching physical z-position: use midpoint of the z-overlap region
+    z_overlap_min = max(nc_z_range[1], ccta_z_range[1])
+    z_overlap_max = min(nc_z_range[2], ccta_z_range[2])
+    z_match_phys = (z_overlap_min + z_overlap_max) / 2
 
-	# Convert physical z to voxel index for each volume
-	nc_z_idx = clamp(round(Int, (z_match_phys - nc_data.origin[3]) / nc_data.spacing[3]) + 1, 1, nc_data.size_voxels[3])
-	ccta_z_idx = clamp(round(Int, (z_match_phys - ccta_data.origin[3]) / ccta_data.spacing[3]) + 1, 1, ccta_data.size_voxels[3])
+    # Convert physical z to voxel index for each volume
+    nc_z_idx = clamp(
+        round(Int, (z_match_phys - nc_data.origin[3]) / nc_data.spacing[3]) + 1,
+        1,
+        nc_data.size_voxels[3],
+    )
+    ccta_z_idx = clamp(
+        round(Int, (z_match_phys - ccta_data.origin[3]) / ccta_data.spacing[3]) + 1,
+        1,
+        ccta_data.size_voxels[3],
+    )
 
-	# Verify the physical z positions
-	nc_z_actual = nc_data.origin[3] + (nc_z_idx - 1) * nc_data.spacing[3]
-	ccta_z_actual = ccta_data.origin[3] + (ccta_z_idx - 1) * ccta_data.spacing[3]
+    # Verify the physical z positions
+    nc_z_actual = nc_data.origin[3] + (nc_z_idx - 1) * nc_data.spacing[3]
+    ccta_z_actual = ccta_data.origin[3] + (ccta_z_idx - 1) * ccta_data.spacing[3]
 
-	@info "Matching slice selected" z_phys=round(z_match_phys, digits=1) nc_slice="$(nc_z_idx)/$(nc_data.size_voxels[3])" ccta_slice="$(ccta_z_idx)/$(ccta_data.size_voxels[3])"
+    @info "Matching slice selected" z_phys = round(
+        z_match_phys,
+        digits = 1,
+    ) nc_slice = "$(nc_z_idx)/$(nc_data.size_voxels[3])" ccta_slice = "$(ccta_z_idx)/$(ccta_data.size_voxels[3])"
 end
 
 # ╔═╡ 10000001-0001-0001-0001-000000000005
 let
-	nc_slice = nc_data.volume[:, :, nc_z_idx, 1, 1]
-	ccta_slice = ccta_data.volume[:, :, ccta_z_idx, 1, 1]
+    nc_slice = nc_data.volume[:, :, nc_z_idx, 1, 1]
+    ccta_slice = ccta_data.volume[:, :, ccta_z_idx, 1, 1]
 
-	fig = CM.Figure(size=(1000, 500))
+    fig = CM.Figure(size = (1000, 500))
 
-	ax1 = CM.Axis(fig[1, 1], title="Non-Contrast (slice $nc_z_idx, z=$(round(nc_z_actual, digits=1))mm)", aspect=CM.DataAspect())
-	CM.heatmap!(ax1, nc_slice', colormap=:grays, colorrange=(-200, 400))
+    ax1 = CM.Axis(
+        fig[1, 1],
+        title = "Non-Contrast (slice $nc_z_idx, z=$(round(nc_z_actual, digits = 1))mm)",
+        aspect = CM.DataAspect(),
+    )
+    CM.heatmap!(ax1, nc_slice', colormap = :grays, colorrange = (-200, 400))
 
-	ax2 = CM.Axis(fig[1, 2], title="CCTA (slice $ccta_z_idx, z=$(round(ccta_z_actual, digits=1))mm)", aspect=CM.DataAspect())
-	CM.heatmap!(ax2, ccta_slice', colormap=:grays, colorrange=(-200, 400))
+    ax2 = CM.Axis(
+        fig[1, 2],
+        title = "CCTA (slice $ccta_z_idx, z=$(round(ccta_z_actual, digits = 1))mm)",
+        aspect = CM.DataAspect(),
+    )
+    CM.heatmap!(ax2, ccta_slice', colormap = :grays, colorrange = (-200, 400))
 
-	CM.Label(fig[0, :], "Raw Data at Matching Physical Z-Position", fontsize=18)
-	fig
+    CM.Label(fig[0, :], "Raw Data at Matching Physical Z-Position", fontsize = 18)
+    fig
 end
 
 # ╔═╡ 20000001-0001-0001-0001-000000000001
@@ -325,22 +384,27 @@ The multi-scale pyramid inside `AffineRegistration` handles coarse-to-fine inter
 
 # ╔═╡ 20000001-0001-0001-0001-000000000002
 begin
-	# Static = NC at its native resolution (512x512x71)
-	static_data = nc_data.volume
+    # Static = NC at its native resolution (512x512x71)
+    static_data = nc_data.volume
 
-	# Map CCTA (512x512x403) onto NC grid (512x512x71) via identity affine.
-	# XY stays 512x512. Only Z is remapped (403 slices -> 71 slices = 2mm spacing).
-	theta_id = zeros(Float32, 3, 4, 1)
-	theta_id[1,1,1] = 1f0; theta_id[2,2,1] = 1f0; theta_id[3,3,1] = 1f0
+    # Map CCTA (512x512x403) onto NC grid (512x512x71) via identity affine.
+    # XY stays 512x512. Only Z is remapped (403 slices -> 71 slices = 2mm spacing).
+    theta_id = zeros(Float32, 3, 4, 1)
+    theta_id[1, 1, 1] = 1.0f0
+    theta_id[2, 2, 1] = 1.0f0
+    theta_id[3, 3, 1] = 1.0f0
 
-	moving_data = MIR.affine_transform(
-		ccta_data.volume, theta_id;
-		shape=nc_data.size_voxels,
-		padding_mode=:border,
-		interpolation=:bilinear
-	)
+    moving_data = MIR.affine_transform(
+        ccta_data.volume,
+        theta_id;
+        shape = nc_data.size_voxels,
+        padding_mode = :border,
+        interpolation = :bilinear,
+    )
 
-	@info "Registration inputs prepared" static=size(static_data)[1:3] moving=size(moving_data)[1:3] spacing=round.(nc_data.spacing, digits=3)
+    @info "Registration inputs prepared" static = size(static_data)[1:3] moving = size(
+        moving_data,
+    )[1:3] spacing = round.(nc_data.spacing, digits = 3)
 end
 
 # ╔═╡ 20000001-0001-0001-0001-000000000003
@@ -352,19 +416,27 @@ CCTA mapped onto NC grid at full 512x512 XY resolution.
 
 # ╔═╡ 20000001-0001-0001-0001-000000000004
 let
-	nc_slice = nc_data.volume[:, :, nc_z_idx, 1, 1]
-	ccta_slice = moving_data[:, :, nc_z_idx, 1, 1]
+    nc_slice = nc_data.volume[:, :, nc_z_idx, 1, 1]
+    ccta_slice = moving_data[:, :, nc_z_idx, 1, 1]
 
-	fig = CM.Figure(size=(1000, 500))
+    fig = CM.Figure(size = (1000, 500))
 
-	ax1 = CM.Axis(fig[1, 1], title="NC (512x512, slice $nc_z_idx)", aspect=CM.DataAspect())
-	CM.heatmap!(ax1, nc_slice', colormap=:grays, colorrange=(-200, 400))
+    ax1 = CM.Axis(
+        fig[1, 1],
+        title = "NC (512x512, slice $nc_z_idx)",
+        aspect = CM.DataAspect(),
+    )
+    CM.heatmap!(ax1, nc_slice', colormap = :grays, colorrange = (-200, 400))
 
-	ax2 = CM.Axis(fig[1, 2], title="CCTA on NC grid (512x512, slice $nc_z_idx)", aspect=CM.DataAspect())
-	CM.heatmap!(ax2, ccta_slice', colormap=:grays, colorrange=(-200, 400))
+    ax2 = CM.Axis(
+        fig[1, 2],
+        title = "CCTA on NC grid (512x512, slice $nc_z_idx)",
+        aspect = CM.DataAspect(),
+    )
+    CM.heatmap!(ax2, ccta_slice', colormap = :grays, colorrange = (-200, 400))
 
-	CM.Label(fig[0, :], "Registration Inputs -- Full Resolution", fontsize=18)
-	fig
+    CM.Label(fig[0, :], "Registration Inputs -- Full Resolution", fontsize = 18)
+    fig
 end
 
 # ╔═╡ 20000001-0001-0001-0001-000000000005
@@ -384,30 +456,36 @@ The internal multi-scale pyramid handles coarse-to-fine:
 
 # ╔═╡ 30000001-0001-0001-0001-000000000002
 begin
-	# Create AffineRegistration with high-quality settings for full-res
-	affine_reg = MIR.AffineRegistration{Float32}(
-		is_3d=true,
-		batch_size=1,
-		scales=(4, 2, 1),
-		iterations=(20, 5, 1),
-		learning_rate=0.005f0,
-		with_translation=true,
-		with_rotation=true,
-		with_zoom=true,
-		with_shear=true,
-		array_type=Array
-	)
+    # Create AffineRegistration with high-quality settings for full-res
+    affine_reg = MIR.AffineRegistration{Float32}(
+        is_3d = true,
+        batch_size = 1,
+        scales = (4, 2, 1),
+        iterations = (20, 5, 1),
+        learning_rate = 0.005f0,
+        with_translation = true,
+        with_rotation = true,
+        with_zoom = true,
+        with_shear = true,
+        array_type = Array,
+    )
 
-	@info "Starting registration" size=size(moving_data)[1:3] scales=affine_reg.scales iterations=affine_reg.iterations lr=affine_reg.learning_rate
+    @info "Starting registration" size = size(
+        moving_data,
+    )[
+        1:3,
+    ] scales = affine_reg.scales iterations = affine_reg.iterations lr = affine_reg.learning_rate
 
-	moved_result = MIR.register(
-		affine_reg, moving_data, static_data;
-		loss_fn=MIR.mi_loss,
-		verbose=true,
-		final_interpolation=:bilinear
-	)
+    moved_result = MIR.register(
+        affine_reg,
+        moving_data,
+        static_data;
+        loss_fn = MIR.mi_loss,
+        verbose = true,
+        final_interpolation = :bilinear,
+    )
 
-	@info "Registration complete" total_iterations=length(affine_reg.loss_history)
+    @info "Registration complete" total_iterations = length(affine_reg.loss_history)
 end
 
 # ╔═╡ 30000001-0001-0001-0001-000000000003
@@ -425,8 +503,8 @@ md"""
 
 # ╔═╡ 30000001-0001-0001-0001-000000000005
 begin
-	learned_theta = MIR.get_affine(affine_reg)
-	theta_cpu = Array(learned_theta)
+    learned_theta = MIR.get_affine(affine_reg)
+    theta_cpu = Array(learned_theta)
 end
 
 # ╔═╡ 30000001-0001-0001-0001-000000000009
@@ -447,26 +525,30 @@ md"""
 
 # ╔═╡ 30000001-0001-0001-0001-000000000007
 let
-	nc_slice = normalize_for_vis(static_data[:, :, nc_z_idx, 1, 1])
-	ccta_before = normalize_for_vis(moving_data[:, :, nc_z_idx, 1, 1])
-	ccta_after = normalize_for_vis(moved_result[:, :, nc_z_idx, 1, 1])
+    nc_slice = normalize_for_vis(static_data[:, :, nc_z_idx, 1, 1])
+    ccta_before = normalize_for_vis(moving_data[:, :, nc_z_idx, 1, 1])
+    ccta_after = normalize_for_vis(moved_result[:, :, nc_z_idx, 1, 1])
 
-	fig = CM.Figure(size=(1200, 400))
+    fig = CM.Figure(size = (1200, 400))
 
-	ax1 = CM.Axis(fig[1, 1], title="NC (Static)", aspect=CM.DataAspect())
-	CM.heatmap!(ax1, nc_slice', colormap=:grays)
-	CM.hidedecorations!(ax1)
+    ax1 = CM.Axis(fig[1, 1], title = "NC (Static)", aspect = CM.DataAspect())
+    CM.heatmap!(ax1, nc_slice', colormap = :grays)
+    CM.hidedecorations!(ax1)
 
-	ax2 = CM.Axis(fig[1, 2], title="CCTA Before Registration", aspect=CM.DataAspect())
-	CM.heatmap!(ax2, ccta_before', colormap=:grays)
-	CM.hidedecorations!(ax2)
+    ax2 = CM.Axis(fig[1, 2], title = "CCTA Before Registration", aspect = CM.DataAspect())
+    CM.heatmap!(ax2, ccta_before', colormap = :grays)
+    CM.hidedecorations!(ax2)
 
-	ax3 = CM.Axis(fig[1, 3], title="CCTA After Registration", aspect=CM.DataAspect())
-	CM.heatmap!(ax3, ccta_after', colormap=:grays)
-	CM.hidedecorations!(ax3)
+    ax3 = CM.Axis(fig[1, 3], title = "CCTA After Registration", aspect = CM.DataAspect())
+    CM.heatmap!(ax3, ccta_after', colormap = :grays)
+    CM.hidedecorations!(ax3)
 
-	CM.Label(fig[0, :], "Full-Resolution Registration Result (512x512, slice $nc_z_idx)", fontsize=18)
-	fig
+    CM.Label(
+        fig[0, :],
+        "Full-Resolution Registration Result (512x512, slice $nc_z_idx)",
+        fontsize = 18,
+    )
+    fig
 end
 
 # ╔═╡ 35000001-0001-0001-0001-000000000001
@@ -482,47 +564,72 @@ Output values ⊆ input values -- guaranteed by nearest-neighbor.
 
 # ╔═╡ 35000001-0001-0001-0001-000000000002
 begin
-	# Apply learned transform to ORIGINAL CCTA with nearest-neighbor for HU preservation
-	# "Before": identity -- CCTA in NC voxel space, no alignment
-	theta_identity = zeros(Float32, 3, 4, 1)
-	theta_identity[1,1,1] = 1f0; theta_identity[2,2,1] = 1f0; theta_identity[3,3,1] = 1f0
+    # Apply learned transform to ORIGINAL CCTA with nearest-neighbor for HU preservation
+    # "Before": identity -- CCTA in NC voxel space, no alignment
+    theta_identity = zeros(Float32, 3, 4, 1)
+    theta_identity[1, 1, 1] = 1.0f0
+    theta_identity[2, 2, 1] = 1.0f0
+    theta_identity[3, 3, 1] = 1.0f0
 
-	ccta_before_fullres = MIR.affine_transform(
-		ccta_data.volume, theta_identity;
-		shape=nc_data.size_voxels,
-		padding_mode=:border,
-		interpolation=:nearest
-	)
+    ccta_before_fullres = MIR.affine_transform(
+        ccta_data.volume,
+        theta_identity;
+        shape = nc_data.size_voxels,
+        padding_mode = :border,
+        interpolation = :nearest,
+    )
 
-	# "After": learned affine with nearest-neighbor -- HU preserved
-	moved_fullres = MIR.affine_transform(
-		ccta_data.volume, learned_theta;
-		shape=nc_data.size_voxels,
-		padding_mode=:border,
-		interpolation=:nearest
-	)
+    # "After": learned affine with nearest-neighbor -- HU preserved
+    moved_fullres = MIR.affine_transform(
+        ccta_data.volume,
+        learned_theta;
+        shape = nc_data.size_voxels,
+        padding_mode = :border,
+        interpolation = :nearest,
+    )
 
-	@info "HU-preserving output applied" input=ccta_data.size_voxels output=size(moved_fullres)[1:3] interpolation=:nearest
+    @info "HU-preserving output applied" input = ccta_data.size_voxels output = size(
+        moved_fullres,
+    )[1:3] interpolation = :nearest
 end
 
 # ╔═╡ 35000001-0001-0001-0001-000000000003
 let
-	fig = CM.Figure(size=(1200, 400))
+    fig = CM.Figure(size = (1200, 400))
 
-	ax1 = CM.Axis(fig[1, 1], title="NC Original (512x512)", aspect=CM.DataAspect())
-	CM.heatmap!(ax1, nc_data.volume[:, :, nc_z_idx, 1, 1]', colormap=:grays, colorrange=(-200, 400))
-	CM.hidedecorations!(ax1)
+    ax1 = CM.Axis(fig[1, 1], title = "NC Original (512x512)", aspect = CM.DataAspect())
+    CM.heatmap!(
+        ax1,
+        nc_data.volume[:, :, nc_z_idx, 1, 1]',
+        colormap = :grays,
+        colorrange = (-200, 400),
+    )
+    CM.hidedecorations!(ax1)
 
-	ax2 = CM.Axis(fig[1, 2], title="CCTA Before (Nearest)", aspect=CM.DataAspect())
-	CM.heatmap!(ax2, ccta_before_fullres[:, :, nc_z_idx, 1, 1]', colormap=:grays, colorrange=(-200, 400))
-	CM.hidedecorations!(ax2)
+    ax2 = CM.Axis(fig[1, 2], title = "CCTA Before (Nearest)", aspect = CM.DataAspect())
+    CM.heatmap!(
+        ax2,
+        ccta_before_fullres[:, :, nc_z_idx, 1, 1]',
+        colormap = :grays,
+        colorrange = (-200, 400),
+    )
+    CM.hidedecorations!(ax2)
 
-	ax3 = CM.Axis(fig[1, 3], title="CCTA Registered (Nearest, HU-safe)", aspect=CM.DataAspect())
-	CM.heatmap!(ax3, moved_fullres[:, :, nc_z_idx, 1, 1]', colormap=:grays, colorrange=(-200, 400))
-	CM.hidedecorations!(ax3)
+    ax3 = CM.Axis(
+        fig[1, 3],
+        title = "CCTA Registered (Nearest, HU-safe)",
+        aspect = CM.DataAspect(),
+    )
+    CM.heatmap!(
+        ax3,
+        moved_fullres[:, :, nc_z_idx, 1, 1]',
+        colormap = :grays,
+        colorrange = (-200, 400),
+    )
+    CM.hidedecorations!(ax3)
 
-	CM.Label(fig[0, :], "HU-Preserving Result (512x512, slice $nc_z_idx)", fontsize=18)
-	fig
+    CM.Label(fig[0, :], "HU-Preserving Result (512x512, slice $nc_z_idx)", fontsize = 18)
+    fig
 end
 
 # ╔═╡ 40000001-0001-0001-0001-000000000001
@@ -539,25 +646,37 @@ md"""
 
 # ╔═╡ 40000001-0001-0001-0001-000000000003
 let
-	nc_slice = normalize_for_vis(nc_data.volume[:, :, nc_z_idx, 1, 1])
-	ccta_before = normalize_for_vis(ccta_before_fullres[:, :, nc_z_idx, 1, 1])
-	ccta_after = normalize_for_vis(moved_fullres[:, :, nc_z_idx, 1, 1])
+    nc_slice = normalize_for_vis(nc_data.volume[:, :, nc_z_idx, 1, 1])
+    ccta_before = normalize_for_vis(ccta_before_fullres[:, :, nc_z_idx, 1, 1])
+    ccta_after = normalize_for_vis(moved_fullres[:, :, nc_z_idx, 1, 1])
 
-	checker_before = checkerboard_overlay(nc_slice, ccta_before; block_size=64)
-	checker_after = checkerboard_overlay(nc_slice, ccta_after; block_size=64)
+    checker_before = checkerboard_overlay(nc_slice, ccta_before; block_size = 64)
+    checker_after = checkerboard_overlay(nc_slice, ccta_after; block_size = 64)
 
-	fig = CM.Figure(size=(1000, 500))
+    fig = CM.Figure(size = (1000, 500))
 
-	ax1 = CM.Axis(fig[1, 1], title="Checkerboard BEFORE Registration", aspect=CM.DataAspect())
-	CM.heatmap!(ax1, checker_before', colormap=:grays)
-	CM.hidedecorations!(ax1)
+    ax1 = CM.Axis(
+        fig[1, 1],
+        title = "Checkerboard BEFORE Registration",
+        aspect = CM.DataAspect(),
+    )
+    CM.heatmap!(ax1, checker_before', colormap = :grays)
+    CM.hidedecorations!(ax1)
 
-	ax2 = CM.Axis(fig[1, 2], title="Checkerboard AFTER Registration", aspect=CM.DataAspect())
-	CM.heatmap!(ax2, checker_after', colormap=:grays)
-	CM.hidedecorations!(ax2)
+    ax2 = CM.Axis(
+        fig[1, 2],
+        title = "Checkerboard AFTER Registration",
+        aspect = CM.DataAspect(),
+    )
+    CM.heatmap!(ax2, checker_after', colormap = :grays)
+    CM.hidedecorations!(ax2)
 
-	CM.Label(fig[0, :], "Checkerboard Overlay - Full Resolution (512x512, slice $nc_z_idx)", fontsize=18)
-	fig
+    CM.Label(
+        fig[0, :],
+        "Checkerboard Overlay - Full Resolution (512x512, slice $nc_z_idx)",
+        fontsize = 18,
+    )
+    fig
 end
 
 # ╔═╡ 40000001-0001-0001-0001-000000000004
@@ -567,25 +686,29 @@ md"""
 
 # ╔═╡ 40000001-0001-0001-0001-000000000005
 let
-	nc_slice = normalize_for_vis(nc_data.volume[:, :, nc_z_idx, 1, 1])
-	ccta_before = normalize_for_vis(ccta_before_fullres[:, :, nc_z_idx, 1, 1])
-	ccta_after = normalize_for_vis(moved_fullres[:, :, nc_z_idx, 1, 1])
+    nc_slice = normalize_for_vis(nc_data.volume[:, :, nc_z_idx, 1, 1])
+    ccta_before = normalize_for_vis(ccta_before_fullres[:, :, nc_z_idx, 1, 1])
+    ccta_after = normalize_for_vis(moved_fullres[:, :, nc_z_idx, 1, 1])
 
-	diff_before = abs.(nc_slice .- ccta_before)
-	diff_after = abs.(nc_slice .- ccta_after)
+    diff_before = abs.(nc_slice .- ccta_before)
+    diff_after = abs.(nc_slice .- ccta_after)
 
-	fig = CM.Figure(size=(1000, 500))
+    fig = CM.Figure(size = (1000, 500))
 
-	ax1 = CM.Axis(fig[1, 1], title="|NC - CCTA| BEFORE", aspect=CM.DataAspect())
-	CM.heatmap!(ax1, diff_before', colormap=:jet, colorrange=(0, 0.5))
-	CM.hidedecorations!(ax1)
+    ax1 = CM.Axis(fig[1, 1], title = "|NC - CCTA| BEFORE", aspect = CM.DataAspect())
+    CM.heatmap!(ax1, diff_before', colormap = :jet, colorrange = (0, 0.5))
+    CM.hidedecorations!(ax1)
 
-	ax2 = CM.Axis(fig[1, 2], title="|NC - CCTA| AFTER", aspect=CM.DataAspect())
-	CM.heatmap!(ax2, diff_after', colormap=:jet, colorrange=(0, 0.5))
-	CM.hidedecorations!(ax2)
+    ax2 = CM.Axis(fig[1, 2], title = "|NC - CCTA| AFTER", aspect = CM.DataAspect())
+    CM.heatmap!(ax2, diff_after', colormap = :jet, colorrange = (0, 0.5))
+    CM.hidedecorations!(ax2)
 
-	CM.Label(fig[0, :], "Absolute Difference - Full Resolution (512x512, slice $nc_z_idx)", fontsize=18)
-	fig
+    CM.Label(
+        fig[0, :],
+        "Absolute Difference - Full Resolution (512x512, slice $nc_z_idx)",
+        fontsize = 18,
+    )
+    fig
 end
 
 # ╔═╡ 40000001-0001-0001-0001-000000000006
@@ -595,13 +718,13 @@ md"""
 
 # ╔═╡ 40000001-0001-0001-0001-000000000007
 begin
-	# MI with bilinear interpolation (what optimizer saw)
-	mi_before_bilinear = MIR.mi_loss(moving_data, static_data)
-	mi_after_bilinear = MIR.mi_loss(moved_result, static_data)
+    # MI with bilinear interpolation (what optimizer saw)
+    mi_before_bilinear = MIR.mi_loss(moving_data, static_data)
+    mi_after_bilinear = MIR.mi_loss(moved_result, static_data)
 
-	# MI with nearest-neighbor interpolation (HU-preserving output)
-	mi_before_nearest = MIR.mi_loss(ccta_before_fullres, nc_data.volume)
-	mi_after_nearest = MIR.mi_loss(moved_fullres, nc_data.volume)
+    # MI with nearest-neighbor interpolation (HU-preserving output)
+    mi_before_nearest = MIR.mi_loss(ccta_before_fullres, nc_data.volume)
+    mi_after_nearest = MIR.mi_loss(moved_fullres, nc_data.volume)
 end
 
 # ╔═╡ 40000001-0001-0001-0001-00000000000b
@@ -625,9 +748,9 @@ Verify that nearest-neighbor interpolation preserved exact original HU values. E
 
 # ╔═╡ 45000001-0001-0001-0001-000000000002
 begin
-	original_values = Set(unique(ccta_data.volume))
-	output_values = Set(unique(moved_fullres))
-	values_preserved = issubset(output_values, original_values)
+    original_values = Set(unique(ccta_data.volume))
+    output_values = Set(unique(moved_fullres))
+    values_preserved = issubset(output_values, original_values)
 end
 
 # ╔═╡ 45000001-0001-0001-0001-000000000003
@@ -653,33 +776,37 @@ Browse through all slices of the registered result at full 512x512 XY resolution
 """
 
 # ╔═╡ 40000001-0001-0001-0001-000000000009
-@bind browse_slice_idx UI.Slider(1:nc_data.size_voxels[3], default=nc_data.size_voxels[3] ÷ 2, show_value=true)
+@bind browse_slice_idx UI.Slider(
+    1:nc_data.size_voxels[3],
+    default = nc_data.size_voxels[3] ÷ 2,
+    show_value = true,
+)
 
 # ╔═╡ 40000001-0001-0001-0001-00000000000a
 let
-	nc_slice = normalize_for_vis(nc_data.volume[:, :, browse_slice_idx, 1, 1])
-	ccta_after = normalize_for_vis(moved_fullres[:, :, browse_slice_idx, 1, 1])
+    nc_slice = normalize_for_vis(nc_data.volume[:, :, browse_slice_idx, 1, 1])
+    ccta_after = normalize_for_vis(moved_fullres[:, :, browse_slice_idx, 1, 1])
 
-	checker = checkerboard_overlay(nc_slice, ccta_after; block_size=64)
+    checker = checkerboard_overlay(nc_slice, ccta_after; block_size = 64)
 
-	fig = CM.Figure(size=(800, 800))
+    fig = CM.Figure(size = (800, 800))
 
-	ax1 = CM.Axis(fig[1, 1:2], title="Non-Contrast (512x512)")
-	CM.heatmap!(ax1, nc_slice', colormap=:grays)
-	CM.hidedecorations!(ax1)
+    ax1 = CM.Axis(fig[1, 1:2], title = "Non-Contrast (512x512)")
+    CM.heatmap!(ax1, nc_slice', colormap = :grays)
+    CM.hidedecorations!(ax1)
 
-	ax2 = CM.Axis(fig[1, 3:4], title="Registered CCTA (Full-Res)")
-	CM.heatmap!(ax2, ccta_after', colormap=:grays)
-	CM.hidedecorations!(ax2)
+    ax2 = CM.Axis(fig[1, 3:4], title = "Registered CCTA (Full-Res)")
+    CM.heatmap!(ax2, ccta_after', colormap = :grays)
+    CM.hidedecorations!(ax2)
 
-	ax3 = CM.Axis(fig[2, 2:3], title="Checkerboard")
-	CM.heatmap!(ax3, checker', colormap=:grays)
-	CM.hidedecorations!(ax3)
+    ax3 = CM.Axis(fig[2, 2:3], title = "Checkerboard")
+    CM.heatmap!(ax3, checker', colormap = :grays)
+    CM.hidedecorations!(ax3)
 
-	n_z = nc_data.size_voxels[3]
-	CM.Label(fig[0, :], "Full Resolution - Slice $browse_slice_idx of $n_z", fontsize=16)
+    n_z = nc_data.size_voxels[3]
+    CM.Label(fig[0, :], "Full Resolution - Slice $browse_slice_idx of $n_z", fontsize = 16)
 
-	fig
+    fig
 end
 
 # ╔═╡ Cell order:

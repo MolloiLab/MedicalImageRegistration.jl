@@ -251,7 +251,7 @@ function _local_sum_3d!(
     input::AbstractArray{T, 5},
     kernel_size::Int,
 ) where {T}
-    X, Y, Z, C, N = size(input)
+    X, Y, Z, C, _ = size(input)
     half_k = kernel_size ÷ 2
 
     fill!(output, zero(T))
@@ -305,7 +305,6 @@ function _ncc_loss_3d(
     eps_num::T,
     eps_denom::T,
 ) where {T}
-    X, Y, Z, C, N = size(pred)
     kernel_vol = T(kernel_size^3)
 
     # Allocate intermediate arrays
@@ -389,7 +388,7 @@ function _∇ncc_loss_3d!(
     eps_num::T,
     eps_denom::T,
 ) where {T}
-    X, Y, Z, C, N = size(pred)
+    X, Y, Z, C, _ = size(pred)
     half_k = kernel_size ÷ 2
     kernel_vol = T(kernel_size^3)
     total_count = T(length(pred))

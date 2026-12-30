@@ -32,11 +32,7 @@ Holds configuration and learned parameters for affine image registration.
 using Metal
 
 # Create registration model
-reg = AffineRegistration{Float32}(
-    scales=(4, 2),
-    iterations=(500, 100),
-    is_3d=true
-)
+reg = AffineRegistration{Float32}(scales = (4, 2), iterations = (500, 100), is_3d = true)
 
 # Register moving image to static image
 moved = register(reg, moving, static)

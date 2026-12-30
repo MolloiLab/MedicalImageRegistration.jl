@@ -45,7 +45,7 @@ The affine matrix is computed as: `[R @ S | t]` where:
 ```julia
 # 2D identity affine
 translation = zeros(Float32, 2, 1)
-rotation = cat(I(2), dims=3) |> x -> Float32.(x)
+rotation = cat(I(2), dims = 3) |> x -> Float32.(x)
 zoom = ones(Float32, 2, 1)
 shear = zeros(Float32, 2, 1)
 
@@ -215,8 +215,6 @@ function _∇compose_affine_2d!(
     zoom::AbstractArray{T, 2},
     shear::AbstractArray{T, 2},
 ) where {T}
-    N = size(translation, 2)
-
     _each(d_theta) do idx
         row, col, n = _linear_to_cartesian_3d_compose(idx, 2, 3)
 
@@ -273,8 +271,6 @@ function _∇compose_affine_3d!(
     zoom::AbstractArray{T, 2},
     shear::AbstractArray{T, 2},
 ) where {T}
-    N = size(translation, 2)
-
     _each(d_theta) do idx
         row, col, n = _linear_to_cartesian_3d_compose(idx, 3, 4)
 
