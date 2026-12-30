@@ -12,7 +12,6 @@
 * `register_anatomy`: the motion between two CT scans of one body with different contrast, in mm, with label maps or by the images alone.
 * `transform_points`, `transform_labels`, `transform_image`, and `volume_change` for the motion it finds.
 * Any loss written as plain Julia works, on the CPU and the GPU.
-
 * `inv` turns the motion around, so one registration serves both directions.
 * `transform_image` moves maps such as blood flow, and leaves missing values (`NaN`) out of the average.
 * `transform_image` takes `interpolation = :nearest`, which gives only original CT numbers.
