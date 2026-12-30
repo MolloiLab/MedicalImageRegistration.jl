@@ -21,7 +21,7 @@ include("test_helpers.jl")
         theta = compose_affine(translation, rotation, zoom, shear)
 
         @test size(theta) == (2, 3, 1)
-        @test isapprox(theta[:, :, 1], Float32[1 0 0; 0 1 0]; rtol=1e-5)
+        @test isapprox(theta[:, :, 1], Float32[1 0 0; 0 1 0]; rtol = 1.0e-5)
     end
 
     @testset "Translation only" begin
@@ -32,7 +32,7 @@ include("test_helpers.jl")
 
         theta = compose_affine(translation, rotation, zoom, shear)
 
-        @test isapprox(theta[:, :, 1], Float32[1 0 0.5; 0 1 -0.3]; rtol=1e-5)
+        @test isapprox(theta[:, :, 1], Float32[1 0 0.5; 0 1 -0.3]; rtol = 1.0e-5)
     end
 
     @testset "Zoom only" begin
@@ -43,7 +43,7 @@ include("test_helpers.jl")
 
         theta = compose_affine(translation, rotation, zoom, shear)
 
-        @test isapprox(theta[:, :, 1], Float32[2 0 0; 0 0.5 0]; rtol=1e-5)
+        @test isapprox(theta[:, :, 1], Float32[2 0 0; 0 0.5 0]; rtol = 1.0e-5)
     end
 
     @testset "Shear" begin
@@ -54,13 +54,19 @@ include("test_helpers.jl")
 
         theta = compose_affine(translation, rotation, zoom, shear)
 
-        @test isapprox(theta[:, :, 1], Float32[1 0.5 0; 0 1 0]; rtol=1e-5)
+        @test isapprox(theta[:, :, 1], Float32[1 0.5 0; 0 1 0]; rtol = 1.0e-5)
     end
 
     if METAL_AVAILABLE
         @testset "Metal GPU test" begin
             translation = MtlArray(rand(StableRNG(100), Float32, 2, 2))
-            rotation = MtlArray(Float32.(cat(reshape([1 0; 0 1], 2, 2), reshape([1 0; 0 1], 2, 2), dims=3)))
+            rotation = MtlArray(
+                Float32.(cat(
+                    reshape([1 0; 0 1], 2, 2),
+                    reshape([1 0; 0 1], 2, 2),
+                    dims = 3,
+                )),
+            )
             zoom = MtlArray(ones(Float32, 2, 2))
             shear = MtlArray(zeros(Float32, 2, 2))
 
@@ -83,7 +89,7 @@ end
 
         @test size(theta) == (3, 4, 1)
         expected = Float32[1 0 0 0; 0 1 0 0; 0 0 1 0]
-        @test isapprox(theta[:, :, 1], expected; rtol=1e-5)
+        @test isapprox(theta[:, :, 1], expected; rtol = 1.0e-5)
     end
 
     @testset "Translation and zoom" begin
@@ -95,20 +101,20 @@ end
         theta = compose_affine(translation, rotation, zoom, shear)
 
         expected = Float32[2 0 0 0.1; 0 1.5 0 0.2; 0 0 0.5 0.3]
-        @test isapprox(theta[:, :, 1], expected; rtol=1e-5)
+        @test isapprox(theta[:, :, 1], expected; rtol = 1.0e-5)
     end
 
     @testset "3D shear" begin
         translation = zeros(Float32, 3, 1)
         rotation = Float32.(reshape([1 0 0; 0 1 0; 0 0 1], 3, 3, 1))
         zoom = ones(Float32, 3, 1)
-        shear = Float32[0.1f0; 0.2f0; 0.3f0;;]  # sxy, sxz, syz
+        shear = Float32[0.1f0; 0.2f0; 0.3f0;;] # sxy, sxz, syz
 
         theta = compose_affine(translation, rotation, zoom, shear)
 
         # S = [1 0.1 0.2; 0 1 0.3; 0 0 1]
         expected = Float32[1 0.1 0.2 0; 0 1 0.3 0; 0 0 1 0]
-        @test isapprox(theta[:, :, 1], expected; rtol=1e-5)
+        @test isapprox(theta[:, :, 1], expected; rtol = 1.0e-5)
     end
 
     if METAL_AVAILABLE
@@ -148,7 +154,13 @@ end
         shear_codual = Both(shear, d_shear)
         fn_codual = Both(compose_affine, nothing)
 
-        output_codual, pullback = with_way_back(fn_codual, translation_codual, rotation_codual, zoom_codual, shear_codual)
+        output_codual, pullback = with_way_back(
+            fn_codual,
+            translation_codual,
+            rotation_codual,
+            zoom_codual,
+            shear_codual,
+        )
 
         @test size(output_codual.x) == (2, 3, 1)
 
@@ -156,7 +168,7 @@ end
         pullback()
 
         # Translation gradient should be 1 for each element
-        @test isapprox(d_translation, ones(Float32, 2, 1); rtol=1e-5)
+        @test isapprox(d_translation, ones(Float32, 2, 1); rtol = 1.0e-5)
     end
 
     if METAL_AVAILABLE
@@ -177,14 +189,20 @@ end
             shear_codual = Both(shear, d_shear)
             fn_codual = Both(compose_affine, nothing)
 
-            output_codual, pullback = with_way_back(fn_codual, translation_codual, rotation_codual, zoom_codual, shear_codual)
+            output_codual, pullback = with_way_back(
+                fn_codual,
+                translation_codual,
+                rotation_codual,
+                zoom_codual,
+                shear_codual,
+            )
 
             @test output_codual.x isa MtlArray
 
             output_codual.dx .= 1.0f0
             pullback()
 
-            @test isapprox(Array(d_zoom), ones(Float32, 2, 1); rtol=1e-5)
+            @test isapprox(Array(d_zoom), ones(Float32, 2, 1); rtol = 1.0e-5)
         end
     end
 
@@ -194,11 +212,13 @@ end
         zoom = ones(Float32, 2, 1) .+ rand(StableRNG(301), Float32, 2, 1) .* 0.2f0
         shear = rand(StableRNG(302), Float32, 2, 1) .- 0.5f0
 
-        ε = 1f-4
+        ε = 1.0f-4
 
         # Test zoom[1] gradient
-        zoom_plus = copy(zoom); zoom_plus[1, 1] += ε
-        zoom_minus = copy(zoom); zoom_minus[1, 1] -= ε
+        zoom_plus = copy(zoom)
+        zoom_plus[1, 1] += ε
+        zoom_minus = copy(zoom)
+        zoom_minus[1, 1] -= ε
         out_plus = sum(compose_affine(translation, rotation, zoom_plus, shear))
         out_minus = sum(compose_affine(translation, rotation, zoom_minus, shear))
         fd_grad = (out_plus - out_minus) / (2ε)
@@ -215,11 +235,17 @@ end
         shear_codual = Both(shear, d_shear)
         fn_codual = Both(compose_affine, nothing)
 
-        output_codual, pullback = with_way_back(fn_codual, translation_codual, rotation_codual, zoom_codual, shear_codual)
+        output_codual, pullback = with_way_back(
+            fn_codual,
+            translation_codual,
+            rotation_codual,
+            zoom_codual,
+            shear_codual,
+        )
         output_codual.dx .= 1.0f0
         pullback()
 
-        @test isapprox(d_zoom[1, 1], fd_grad; rtol=1e-2)
+        @test isapprox(d_zoom[1, 1], fd_grad; rtol = 1.0e-2)
     end
 end
 
@@ -242,7 +268,13 @@ end
             shear_codual = Both(shear, d_shear)
             fn_codual = Both(compose_affine, nothing)
 
-            output_codual, pullback = with_way_back(fn_codual, translation_codual, rotation_codual, zoom_codual, shear_codual)
+            output_codual, pullback = with_way_back(
+                fn_codual,
+                translation_codual,
+                rotation_codual,
+                zoom_codual,
+                shear_codual,
+            )
 
             @test output_codual.x isa MtlArray
             @test size(output_codual.x) == (3, 4, 1)
@@ -251,7 +283,7 @@ end
             pullback()
 
             # Translation gradients should be 1
-            @test isapprox(Array(d_translation), ones(Float32, 3, 1); rtol=1e-5)
+            @test isapprox(Array(d_translation), ones(Float32, 3, 1); rtol = 1.0e-5)
         end
     end
 
@@ -272,7 +304,13 @@ end
         shear_codual = Both(shear, d_shear)
         fn_codual = Both(compose_affine, nothing)
 
-        output_codual, pullback = with_way_back(fn_codual, translation_codual, rotation_codual, zoom_codual, shear_codual)
+        output_codual, pullback = with_way_back(
+            fn_codual,
+            translation_codual,
+            rotation_codual,
+            zoom_codual,
+            shear_codual,
+        )
 
         @test size(output_codual.x) == (3, 4, 1)
 
@@ -280,7 +318,7 @@ end
         pullback()
 
         # Translation gradients should be 1
-        @test isapprox(d_translation, ones(Float32, 3, 1); rtol=1e-5)
+        @test isapprox(d_translation, ones(Float32, 3, 1); rtol = 1.0e-5)
     end
 end
 
@@ -299,66 +337,88 @@ catch
 end
 
 if _torchreg_available
-@testset "torchreg parity" begin
-    using PythonCall
+    @testset "torchreg parity" begin
+        using PythonCall
 
-    sys = pyimport("sys")
+        sys = pyimport("sys")
 
-    torch = pyimport("torch")
-    torchreg_affine = pyimport("torchreg.affine")
-    np = pyimport("numpy")
+        torch = pyimport("torch")
+        torchreg_affine = pyimport("torchreg.affine")
+        np = pyimport("numpy")
 
-    @testset "2D compose_affine" begin
-        torch.manual_seed(42)
+        @testset "2D compose_affine" begin
+            torch.manual_seed(42)
 
-        N = 2
-        D = 2
+            N = 2
+            D = 2
 
-        translation_pt = torch.randn(N, D) * 0.1
-        rotation_pt = torch.eye(D).unsqueeze(0).repeat(N, 1, 1)
-        zoom_pt = torch.ones(N, D) + torch.randn(N, D) * 0.1
-        shear_pt = torch.randn(N, D) * 0.1
+            translation_pt = torch.randn(N, D) * 0.1
+            rotation_pt = torch.eye(D).unsqueeze(0).repeat(N, 1, 1)
+            zoom_pt = torch.ones(N, D) + torch.randn(N, D) * 0.1
+            shear_pt = torch.randn(N, D) * 0.1
 
-        theta_pt = torchreg_affine.compose_affine(translation_pt, rotation_pt, zoom_pt, shear_pt)
-        theta_pt_arr = pyconvert(Array{Float32}, theta_pt.detach().numpy())
+            theta_pt = torchreg_affine.compose_affine(
+                translation_pt,
+                rotation_pt,
+                zoom_pt,
+                shear_pt,
+            )
+            theta_pt_arr = pyconvert(Array{Float32}, theta_pt.detach().numpy())
 
-        # Convert to Julia format
-        translation_jl = permutedims(pyconvert(Array{Float32}, translation_pt.numpy()), (2, 1))
-        rotation_jl = permutedims(pyconvert(Array{Float32}, rotation_pt.numpy()), (2, 3, 1))
-        zoom_jl = permutedims(pyconvert(Array{Float32}, zoom_pt.numpy()), (2, 1))
-        shear_jl = permutedims(pyconvert(Array{Float32}, shear_pt.numpy()), (2, 1))
+            # Convert to Julia format
+            translation_jl = permutedims(
+                pyconvert(Array{Float32}, translation_pt.numpy()),
+                (2, 1),
+            )
+            rotation_jl = permutedims(
+                pyconvert(Array{Float32}, rotation_pt.numpy()),
+                (2, 3, 1),
+            )
+            zoom_jl = permutedims(pyconvert(Array{Float32}, zoom_pt.numpy()), (2, 1))
+            shear_jl = permutedims(pyconvert(Array{Float32}, shear_pt.numpy()), (2, 1))
 
-        theta_jl = compose_affine(translation_jl, rotation_jl, zoom_jl, shear_jl)
-        theta_jl_pt = permutedims(theta_jl, (3, 1, 2))
+            theta_jl = compose_affine(translation_jl, rotation_jl, zoom_jl, shear_jl)
+            theta_jl_pt = permutedims(theta_jl, (3, 1, 2))
 
-        @test isapprox(theta_pt_arr, theta_jl_pt; rtol=1e-5)
+            @test isapprox(theta_pt_arr, theta_jl_pt; rtol = 1.0e-5)
+        end
+
+        @testset "3D compose_affine" begin
+            torch.manual_seed(123)
+
+            N = 2
+            D = 3
+
+            translation_pt = torch.randn(N, D) * 0.1
+            rotation_pt = torch.eye(D).unsqueeze(0).repeat(N, 1, 1)
+            zoom_pt = torch.ones(N, D) + torch.randn(N, D) * 0.1
+            shear_pt = torch.randn(N, D) * 0.1
+
+            theta_pt = torchreg_affine.compose_affine(
+                translation_pt,
+                rotation_pt,
+                zoom_pt,
+                shear_pt,
+            )
+            theta_pt_arr = pyconvert(Array{Float32}, theta_pt.detach().numpy())
+
+            translation_jl = permutedims(
+                pyconvert(Array{Float32}, translation_pt.numpy()),
+                (2, 1),
+            )
+            rotation_jl = permutedims(
+                pyconvert(Array{Float32}, rotation_pt.numpy()),
+                (2, 3, 1),
+            )
+            zoom_jl = permutedims(pyconvert(Array{Float32}, zoom_pt.numpy()), (2, 1))
+            shear_jl = permutedims(pyconvert(Array{Float32}, shear_pt.numpy()), (2, 1))
+
+            theta_jl = compose_affine(translation_jl, rotation_jl, zoom_jl, shear_jl)
+            theta_jl_pt = permutedims(theta_jl, (3, 1, 2))
+
+            @test isapprox(theta_pt_arr, theta_jl_pt; rtol = 1.0e-5)
+        end
     end
-
-    @testset "3D compose_affine" begin
-        torch.manual_seed(123)
-
-        N = 2
-        D = 3
-
-        translation_pt = torch.randn(N, D) * 0.1
-        rotation_pt = torch.eye(D).unsqueeze(0).repeat(N, 1, 1)
-        zoom_pt = torch.ones(N, D) + torch.randn(N, D) * 0.1
-        shear_pt = torch.randn(N, D) * 0.1
-
-        theta_pt = torchreg_affine.compose_affine(translation_pt, rotation_pt, zoom_pt, shear_pt)
-        theta_pt_arr = pyconvert(Array{Float32}, theta_pt.detach().numpy())
-
-        translation_jl = permutedims(pyconvert(Array{Float32}, translation_pt.numpy()), (2, 1))
-        rotation_jl = permutedims(pyconvert(Array{Float32}, rotation_pt.numpy()), (2, 3, 1))
-        zoom_jl = permutedims(pyconvert(Array{Float32}, zoom_pt.numpy()), (2, 1))
-        shear_jl = permutedims(pyconvert(Array{Float32}, shear_pt.numpy()), (2, 1))
-
-        theta_jl = compose_affine(translation_jl, rotation_jl, zoom_jl, shear_jl)
-        theta_jl_pt = permutedims(theta_jl, (3, 1, 2))
-
-        @test isapprox(theta_pt_arr, theta_jl_pt; rtol=1e-5)
-    end
-end
 else
     @info "Skipping torchreg parity tests for compose_affine - torchreg not available"
 end

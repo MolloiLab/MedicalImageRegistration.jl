@@ -11,7 +11,7 @@
 Create 2D identity affine matrix on same device as image.
 Returns (2, 3, N) array.
 """
-function _identity_affine_2d(::Type{T}, N::Int, image::AbstractArray) where T
+function _identity_affine_2d(::Type{T}, N::Int, image::AbstractArray) where {T}
     # Create on CPU then transfer to avoid scalar indexing
     theta_cpu = zeros(T, 2, 3, N)
     for n in 1:N
@@ -30,7 +30,7 @@ end
 Create 3D identity affine matrix on same device as image.
 Returns (3, 4, N) array.
 """
-function _identity_affine_3d(::Type{T}, N::Int, image::AbstractArray) where T
+function _identity_affine_3d(::Type{T}, N::Int, image::AbstractArray) where {T}
     # Create on CPU then transfer to avoid scalar indexing
     theta_cpu = zeros(T, 3, 4, N)
     for n in 1:N
@@ -54,32 +54,32 @@ end
 Downsample an image by a factor of `scale` using bilinear/trilinear interpolation.
 """
 function _resample_image(
-    image::AbstractArray{T,4},
+    image::AbstractArray{T, 4},
     scale::Int;
-    align_corners::Bool=true
-) where T
+    align_corners::Bool = true,
+) where {T}
     X_in, Y_in, C, N = size(image)
     X_out = max(1, X_in ÷ scale)
     Y_out = max(1, Y_in ÷ scale)
 
     theta = _identity_affine_2d(T, N, image)
-    grid = affine_grid(theta, (X_out, Y_out); align_corners=align_corners)
-    return grid_sample(image, grid; padding_mode=:border, align_corners=align_corners)
+    grid = affine_grid(theta, (X_out, Y_out); align_corners = align_corners)
+    return grid_sample(image, grid; padding_mode = :border, align_corners = align_corners)
 end
 
 function _resample_image(
-    image::AbstractArray{T,5},
+    image::AbstractArray{T, 5},
     scale::Int;
-    align_corners::Bool=true
-) where T
+    align_corners::Bool = true,
+) where {T}
     X_in, Y_in, Z_in, C, N = size(image)
     X_out = max(1, X_in ÷ scale)
     Y_out = max(1, Y_in ÷ scale)
     Z_out = max(1, Z_in ÷ scale)
 
     theta = _identity_affine_3d(T, N, image)
-    grid = affine_grid(theta, (X_out, Y_out, Z_out); align_corners=align_corners)
-    return grid_sample(image, grid; padding_mode=:border, align_corners=align_corners)
+    grid = affine_grid(theta, (X_out, Y_out, Z_out); align_corners = align_corners)
+    return grid_sample(image, grid; padding_mode = :border, align_corners = align_corners)
 end
 
 """
@@ -88,29 +88,29 @@ end
 Resample an image to a specific target spatial size.
 """
 function _resample_to_size(
-    image::AbstractArray{T,4},
-    target_size::NTuple{2,Int};
-    align_corners::Bool=true
-) where T
+    image::AbstractArray{T, 4},
+    target_size::NTuple{2, Int};
+    align_corners::Bool = true,
+) where {T}
     X_out, Y_out = target_size
     N = size(image, 4)
 
     theta = _identity_affine_2d(T, N, image)
-    grid = affine_grid(theta, (X_out, Y_out); align_corners=align_corners)
-    return grid_sample(image, grid; padding_mode=:border, align_corners=align_corners)
+    grid = affine_grid(theta, (X_out, Y_out); align_corners = align_corners)
+    return grid_sample(image, grid; padding_mode = :border, align_corners = align_corners)
 end
 
 function _resample_to_size(
-    image::AbstractArray{T,5},
-    target_size::NTuple{3,Int};
-    align_corners::Bool=true
-) where T
+    image::AbstractArray{T, 5},
+    target_size::NTuple{3, Int};
+    align_corners::Bool = true,
+) where {T}
     X_out, Y_out, Z_out = target_size
     N = size(image, 5)
 
     theta = _identity_affine_3d(T, N, image)
-    grid = affine_grid(theta, (X_out, Y_out, Z_out); align_corners=align_corners)
-    return grid_sample(image, grid; padding_mode=:border, align_corners=align_corners)
+    grid = affine_grid(theta, (X_out, Y_out, Z_out); align_corners = align_corners)
+    return grid_sample(image, grid; padding_mode = :border, align_corners = align_corners)
 end
 
 # ============================================================================
@@ -134,33 +134,45 @@ Apply an affine transformation to an image.
 - Transformed image
 """
 function affine_transform(
-    image::AbstractArray{T,4},
-    theta::AbstractArray{T,3};
-    shape::Union{Nothing, NTuple{2,Int}}=nothing,
-    padding_mode::Symbol=:border,
-    align_corners::Bool=true,
-    interpolation::Symbol=:bilinear
-) where T
+    image::AbstractArray{T, 4},
+    theta::AbstractArray{T, 3};
+    shape::Union{Nothing, NTuple{2, Int}} = nothing,
+    padding_mode::Symbol = :border,
+    align_corners::Bool = true,
+    interpolation::Symbol = :bilinear,
+) where {T}
     X_in, Y_in, C, N = size(image)
     out_shape = shape === nothing ? (X_in, Y_in) : shape
 
-    grid = affine_grid(theta, out_shape; align_corners=align_corners)
-    return grid_sample(image, grid; padding_mode=padding_mode, align_corners=align_corners, interpolation=interpolation)
+    grid = affine_grid(theta, out_shape; align_corners = align_corners)
+    return grid_sample(
+        image,
+        grid;
+        padding_mode = padding_mode,
+        align_corners = align_corners,
+        interpolation = interpolation,
+    )
 end
 
 function affine_transform(
-    image::AbstractArray{T,5},
-    theta::AbstractArray{T,3};
-    shape::Union{Nothing, NTuple{3,Int}}=nothing,
-    padding_mode::Symbol=:border,
-    align_corners::Bool=true,
-    interpolation::Symbol=:bilinear
-) where T
+    image::AbstractArray{T, 5},
+    theta::AbstractArray{T, 3};
+    shape::Union{Nothing, NTuple{3, Int}} = nothing,
+    padding_mode::Symbol = :border,
+    align_corners::Bool = true,
+    interpolation::Symbol = :bilinear,
+) where {T}
     X_in, Y_in, Z_in, C, N = size(image)
     out_shape = shape === nothing ? (X_in, Y_in, Z_in) : shape
 
-    grid = affine_grid(theta, out_shape; align_corners=align_corners)
-    return grid_sample(image, grid; padding_mode=padding_mode, align_corners=align_corners, interpolation=interpolation)
+    grid = affine_grid(theta, out_shape; align_corners = align_corners)
+    return grid_sample(
+        image,
+        grid;
+        padding_mode = padding_mode,
+        align_corners = align_corners,
+        interpolation = interpolation,
+    )
 end
 
 # ============================================================================
@@ -174,18 +186,23 @@ Complete forward pass: compose_affine → affine_grid → grid_sample
 Returns the moved image.
 """
 function _forward_registration(
-    translation::AbstractArray{T,2},
-    rotation::AbstractArray{T,3},
-    zoom::AbstractArray{T,2},
-    shear::AbstractArray{T,2},
+    translation::AbstractArray{T, 2},
+    rotation::AbstractArray{T, 3},
+    zoom::AbstractArray{T, 2},
+    shear::AbstractArray{T, 2},
     moving::AbstractArray{T},
     static_shape::Tuple;
-    padding_mode::Symbol=:border,
-    align_corners::Bool=true
-) where T
+    padding_mode::Symbol = :border,
+    align_corners::Bool = true,
+) where {T}
     theta = compose_affine(translation, rotation, zoom, shear)
-    grid = affine_grid(theta, static_shape; align_corners=align_corners)
-    moved = grid_sample(moving, grid; padding_mode=padding_mode, align_corners=align_corners)
+    grid = affine_grid(theta, static_shape; align_corners = align_corners)
+    moved = grid_sample(
+        moving,
+        grid;
+        padding_mode = padding_mode,
+        align_corners = align_corners,
+    )
     return moved
 end
 
@@ -208,24 +225,24 @@ The chain is:
 4. theta ← compose_affine(t, R, z, s) → d_t, d_R, d_z, d_s
 """
 function _compute_gradients!(
-    d_translation::AbstractArray{T,2},
-    d_rotation::AbstractArray{T,3},
-    d_zoom::AbstractArray{T,2},
-    d_shear::AbstractArray{T,2},
+    d_translation::AbstractArray{T, 2},
+    d_rotation::AbstractArray{T, 3},
+    d_zoom::AbstractArray{T, 2},
+    d_shear::AbstractArray{T, 2},
     d_moved::AbstractArray{T},  # Gradient from loss w.r.t. moved image
-    translation::AbstractArray{T,2},
-    rotation::AbstractArray{T,3},
-    zoom::AbstractArray{T,2},
-    shear::AbstractArray{T,2},
+    translation::AbstractArray{T, 2},
+    rotation::AbstractArray{T, 3},
+    zoom::AbstractArray{T, 2},
+    shear::AbstractArray{T, 2},
     moving::AbstractArray{T},
     static_shape::Tuple,
     with_translation::Bool,
     with_rotation::Bool,
     with_zoom::Bool,
     with_shear::Bool;
-    padding_mode::Symbol=:border,
-    align_corners::Bool=true
-) where T
+    padding_mode::Symbol = :border,
+    align_corners::Bool = true
+) where {T}
     pm = padding_mode === :zeros ? ZerosPadding() : BorderPadding()
     ac = Val(align_corners)
     D = size(translation, 1)
@@ -233,7 +250,7 @@ function _compute_gradients!(
 
     # Recompute forward pass intermediate values
     theta = compose_affine(translation, rotation, zoom, shear)
-    grid = affine_grid(theta, static_shape; align_corners=align_corners)
+    grid = affine_grid(theta, static_shape; align_corners = align_corners)
 
     # Step 1: Backward through grid_sample to get d_grid
     # d_moved is already provided (from loss backward)
@@ -261,13 +278,27 @@ function _compute_gradients!(
     # Only accumulate gradients for enabled parameters
     if is_3d
         _∇compose_affine_3d!(
-            d_translation, d_rotation, d_zoom, d_shear,
-            d_theta, translation, rotation, zoom, shear
+            d_translation,
+            d_rotation,
+            d_zoom,
+            d_shear,
+            d_theta,
+            translation,
+            rotation,
+            zoom,
+            shear,
         )
     else
         _∇compose_affine_2d!(
-            d_translation, d_rotation, d_zoom, d_shear,
-            d_theta, translation, rotation, zoom, shear
+            d_translation,
+            d_rotation,
+            d_zoom,
+            d_shear,
+            d_theta,
+            translation,
+            rotation,
+            zoom,
+            shear,
         )
     end
 
@@ -289,22 +320,33 @@ function _compute_gradients!(
 end
 
 "The loss, and its gradient with respect to the moved image added to `d_moved`, for any loss (see `loss_and_gradient`)."
-_compute_loss_and_gradient!(d_moved, moved, static, loss_fn) = _pull!(loss_fn, d_moved, nothing, moved, static)
+_compute_loss_and_gradient!(d_moved, moved, static, loss_fn) = _pull!(
+    loss_fn,
+    d_moved,
+    nothing,
+    moved,
+    static,
+)
 
 # ============================================================================
 # Adam Optimizer (GPU-compatible)
 # ============================================================================
 
-mutable struct AdamState{T, A<:AbstractArray{T}}
-    m::A  # First moment
-    v::A  # Second moment
-    t::Int  # Time step
+mutable struct AdamState{T, A <: AbstractArray{T}}
+    m::A   # First moment
+    v::A   # Second moment
+    t::Int # Time step
     beta1::T
     beta2::T
     eps::T
 end
 
-function _init_adam(param::AbstractArray{T}; beta1::T=T(0.9), beta2::T=T(0.999), eps::T=T(1e-8)) where T
+function _init_adam(
+    param::AbstractArray{T};
+    beta1::T = T(0.9),
+    beta2::T = T(0.999),
+    eps::T = T(1.0e-8),
+) where {T}
     m = _new(param)
     fill!(m, zero(T))
     v = _new(param)
@@ -312,7 +354,12 @@ function _init_adam(param::AbstractArray{T}; beta1::T=T(0.9), beta2::T=T(0.999),
     return AdamState{T, typeof(m)}(m, v, 0, beta1, beta2, eps)
 end
 
-function _adam_step!(param::AbstractArray{T}, grad::AbstractArray{T}, state::AdamState{T}, lr::T) where T
+function _adam_step!(
+    param::AbstractArray{T},
+    grad::AbstractArray{T},
+    state::AdamState{T},
+    lr::T,
+) where {T}
     state.t += 1
     t = state.t
     beta1, beta2, eps = state.beta1, state.beta2, state.eps
@@ -371,9 +418,9 @@ function fit!(
     reg::AffineRegistration{T},
     moving::AbstractArray{T},
     static::AbstractArray{T};
-    loss_fn=mse_loss,
-    verbose::Bool=true
-) where T
+    loss_fn = mse_loss,
+    verbose::Bool = true,
+) where {T}
     # Validate dimensions
     expected_ndim = reg.is_3d ? 5 : 4
     @assert ndims(moving) == expected_ndim "Moving image must be $(expected_ndim)D"
@@ -387,7 +434,11 @@ function fit!(
     end
 
     # Resample moving to match static spatial size
-    moving_resampled = _resample_to_size(moving, static_shape; align_corners=reg.align_corners)
+    moving_resampled = _resample_to_size(
+        moving,
+        static_shape;
+        align_corners = reg.align_corners,
+    )
 
     # Initialize Adam optimizers for each parameter
     adam_t = _init_adam(reg.translation)
@@ -407,17 +458,27 @@ function fit!(
     # Multi-resolution loop
     for (scale_idx, (scale, iters)) in enumerate(zip(reg.scales, reg.iterations))
         # Downsample images
-        moving_small = _resample_image(moving_resampled, scale; align_corners=reg.align_corners)
-        static_small = _resample_image(static, scale; align_corners=reg.align_corners)
+        moving_small = _resample_image(
+            moving_resampled,
+            scale;
+            align_corners = reg.align_corners,
+        )
+        static_small = _resample_image(static, scale; align_corners = reg.align_corners)
 
         if reg.is_3d
-            small_shape = (size(static_small, 1), size(static_small, 2), size(static_small, 3))
+            small_shape = (
+                size(static_small, 1),
+                size(static_small, 2),
+                size(static_small, 3),
+            )
         else
             small_shape = (size(static_small, 1), size(static_small, 2))
         end
 
         if verbose
-            println("Scale $scale_idx/$( length(reg.scales)): scale=$scale, shape=$small_shape, iters=$iters")
+            println(
+                "Scale $scale_idx/$(length(reg.scales)): scale=$scale, shape=$small_shape, iters=$iters",
+            )
         end
 
         # Pre-allocate d_moved for this resolution
@@ -434,9 +495,14 @@ function fit!(
 
             # Forward pass
             moved = _forward_registration(
-                reg.translation, reg.rotation, reg.zoom, reg.shear,
-                moving_small, small_shape;
-                padding_mode=reg.padding_mode, align_corners=reg.align_corners
+                reg.translation,
+                reg.rotation,
+                reg.zoom,
+                reg.shear,
+                moving_small,
+                small_shape;
+                padding_mode = reg.padding_mode,
+                align_corners = reg.align_corners,
             )
 
             # Compute loss and gradient w.r.t. moved
@@ -444,12 +510,23 @@ function fit!(
 
             # Backward pass to compute parameter gradients
             _compute_gradients!(
-                d_translation, d_rotation, d_zoom, d_shear,
+                d_translation,
+                d_rotation,
+                d_zoom,
+                d_shear,
                 d_moved,
-                reg.translation, reg.rotation, reg.zoom, reg.shear,
-                moving_small, small_shape,
-                reg.with_translation, reg.with_rotation, reg.with_zoom, reg.with_shear;
-                padding_mode=reg.padding_mode, align_corners=reg.align_corners
+                reg.translation,
+                reg.rotation,
+                reg.zoom,
+                reg.shear,
+                moving_small,
+                small_shape,
+                reg.with_translation,
+                reg.with_rotation,
+                reg.with_zoom,
+                reg.with_shear;
+                padding_mode = reg.padding_mode,
+                align_corners = reg.align_corners,
             )
 
             # Adam updates
@@ -469,7 +546,7 @@ function fit!(
             push!(reg.loss_history, loss_val)
 
             if verbose && (iter % 50 == 0 || iter == 1 || iter == iters)
-                println("  Iter $iter/$iters: loss = $(round(loss_val, digits=6))")
+                println("  Iter $iter/$iters: loss = $(round(loss_val, digits = 6))")
             end
         end
     end
@@ -505,17 +582,17 @@ function register(
     reg::AffineRegistration{T},
     moving::AbstractArray{T},
     static::AbstractArray{T};
-    loss_fn=mse_loss,
-    verbose::Bool=true,
-    reset_params::Bool=true,
-    final_interpolation::Symbol=:bilinear
-) where T
+    loss_fn = mse_loss,
+    verbose::Bool = true,
+    reset_params::Bool = true,
+    final_interpolation::Symbol = :bilinear,
+) where {T}
     if reset_params
         reset!(reg)
     end
 
     # Fit parameters (always uses bilinear for smooth gradients)
-    fit!(reg, moving, static; loss_fn=loss_fn, verbose=verbose)
+    fit!(reg, moving, static; loss_fn = loss_fn, verbose = verbose)
 
     # Transform moving image to static size (use specified interpolation)
     if reg.is_3d
@@ -524,7 +601,7 @@ function register(
         out_shape = (size(static, 1), size(static, 2))
     end
 
-    return transform(reg, moving, out_shape; interpolation=final_interpolation)
+    return transform(reg, moving, out_shape; interpolation = final_interpolation)
 end
 
 """
@@ -544,16 +621,32 @@ Transform an image using the current registration parameters.
 function transform(
     reg::AffineRegistration{T},
     image::AbstractArray{T},
-    shape::Union{Nothing, Tuple}=nothing;
-    interpolation::Symbol=:bilinear
-) where T
+    shape::Union{Nothing, Tuple} = nothing;
+    interpolation::Symbol = :bilinear,
+) where {T}
     theta = get_affine(reg)
 
     if reg.is_3d
-        out_shape = shape === nothing ? (size(image, 1), size(image, 2), size(image, 3)) : shape
-        return affine_transform(image, theta; shape=out_shape, padding_mode=reg.padding_mode, align_corners=reg.align_corners, interpolation=interpolation)
+        out_shape = shape === nothing ?
+            (size(image, 1), size(image, 2), size(image, 3)) :
+            shape
+        return affine_transform(
+            image,
+            theta;
+            shape = out_shape,
+            padding_mode = reg.padding_mode,
+            align_corners = reg.align_corners,
+            interpolation = interpolation,
+        )
     else
         out_shape = shape === nothing ? (size(image, 1), size(image, 2)) : shape
-        return affine_transform(image, theta; shape=out_shape, padding_mode=reg.padding_mode, align_corners=reg.align_corners, interpolation=interpolation)
+        return affine_transform(
+            image,
+            theta;
+            shape = out_shape,
+            padding_mode = reg.padding_mode,
+            align_corners = reg.align_corners,
+            interpolation = interpolation,
+        )
     end
 end

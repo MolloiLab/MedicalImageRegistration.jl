@@ -1,0 +1,5 @@
+#:schema https://fatou.dev/fatou.schema.json
+# Fatou formats and lints every Julia file with its defaults; the `fatou` job of .github/workflows/CI.yml checks both.
+# docs/fatou.jl does the same for the Julia inside README.md, docs/ and the docstrings, and for the cells of the Pluto notebook:
+# Pluto writes its own header and markers at every save, so Fatou must not format that file whole.
+exclude = ["examples/cardiac_ct.jl"]

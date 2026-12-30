@@ -9,7 +9,7 @@
 
 using Pkg
 Pkg.activate(@__DIR__)
-Pkg.develop(path=dirname(@__DIR__))
+Pkg.develop(path = dirname(@__DIR__))
 Pkg.add(["TestImages", "Images", "FileIO", "Colors", "Metal"])
 
 using MedicalImageRegistration
@@ -79,28 +79,33 @@ function array_to_image(arr)
     arr_cpu = to_cpu(arr)
     # Extract 2D data and transpose back
     img_data = permutedims(arr_cpu[:, :, 1, 1], (2, 1))
-    return Gray.(clamp.(img_data, 0f0, 1f0))
+    return Gray.(clamp.(img_data, 0.0f0, 1.0f0))
 end
 
 """
 Create a transformed version of an image using our affine_transform function.
 GPU-compatible: parameters are created on CPU then transferred to device.
 """
-function apply_synthetic_transform(img_arr; translation=(0f0, 0f0), rotation_deg=0f0, zoom=(1f0, 1f0))
+function apply_synthetic_transform(
+    img_arr;
+    translation = (0.0f0, 0.0f0),
+    rotation_deg = 0.0f0,
+    zoom = (1.0f0, 1.0f0),
+)
     T = Float32
     ndim = 2
     batch_size = 1
 
     # Build affine parameters on CPU first
-    trans_cpu = T[translation[1]; translation[2];;]  # (2, 1)
+    trans_cpu = T[translation[1]; translation[2];;] # (2, 1)
 
     # Build rotation matrix (2D rotation around center)
     θ = T(rotation_deg * π / 180)
     c, s = cos(θ), sin(θ)
-    rot_cpu = reshape(T[c -s; s c], 2, 2, 1)  # (2, 2, 1)
+    rot_cpu = reshape(T[c -s; s c], 2, 2, 1) # (2, 2, 1)
 
     # Zoom
-    z_cpu = T[zoom[1]; zoom[2];;]  # (2, 1)
+    z_cpu = T[zoom[1]; zoom[2];;] # (2, 1)
 
     # Shear (none)
     shear_cpu = zeros(T, 2, 1)
@@ -113,20 +118,20 @@ function apply_synthetic_transform(img_arr; translation=(0f0, 0f0), rotation_deg
 
     # Compose and apply
     affine = compose_affine(trans, rot, z, shear)
-    return affine_transform(img_arr, affine; padding_mode=:border)
+    return affine_transform(img_arr, affine; padding_mode = :border)
 end
 
 """
 Blend two images with alpha for visualization.
 """
-function blend_images(img1, img2, alpha=0.5f0)
-    return Gray.(alpha .* Float32.(img1) .+ (1f0 - alpha) .* Float32.(img2))
+function blend_images(img1, img2, alpha = 0.5f0)
+    return Gray.(alpha .* Float32.(img1) .+ (1.0f0 - alpha) .* Float32.(img2))
 end
 
 """
 Create a checkerboard overlay to visualize alignment.
 """
-function checkerboard_overlay(img1, img2; block_size=16)
+function checkerboard_overlay(img1, img2; block_size = 16)
     h, w = size(img1)
     result = similar(img1)
     for i in 1:h, j in 1:w
@@ -146,9 +151,9 @@ end
 # ============================================================================
 
 function run_demo()
-    println("=" ^ 60)
+    println("="^60)
     println("MedicalImageRegistration.jl Demo")
-    println("=" ^ 60)
+    println("="^60)
 
     # Load test image (cameraman is a classic test image)
     println("\n1. Loading test image...")
@@ -164,20 +169,22 @@ function run_demo()
     # Create misaligned version (this will be our "moving" image)
     println("\n2. Creating misaligned image...")
     # Apply translation and rotation
-    translation = (10f0, -15f0)  # Shift in pixels (normalized to [-1, 1] internally)
-    rotation_deg = 5f0           # 5 degree rotation
-    zoom = (0.95f0, 1.05f0)      # Slight zoom difference
+    translation = (10.0f0, -15.0f0) # Shift in pixels (normalized to [-1, 1] internally)
+    rotation_deg = 5.0f0            # 5 degree rotation
+    zoom = (0.95f0, 1.05f0)         # Slight zoom difference
 
     # Normalize translation to [-1, 1] range (assuming 256x256 image)
-    norm_trans = (translation[1] / 128f0, translation[2] / 128f0)
+    norm_trans = (translation[1] / 128.0f0, translation[2] / 128.0f0)
 
     moving_arr = apply_synthetic_transform(
         static_arr;
-        translation=norm_trans,
-        rotation_deg=rotation_deg,
-        zoom=zoom
+        translation = norm_trans,
+        rotation_deg = rotation_deg,
+        zoom = zoom,
     )
-    println("   Applied: translation=$(translation), rotation=$(rotation_deg)°, zoom=$(zoom)")
+    println(
+        "   Applied: translation=$(translation), rotation=$(rotation_deg)°, zoom=$(zoom)",
+    )
 
     # Convert back to images for visualization
     static_img = array_to_image(static_arr)
@@ -190,25 +197,28 @@ function run_demo()
 
     save(joinpath(output_dir, "static.png"), static_img)
     save(joinpath(output_dir, "moving_before.png"), moving_img)
-    save(joinpath(output_dir, "overlay_before.png"), checkerboard_overlay(static_img, moving_img))
+    save(
+        joinpath(output_dir, "overlay_before.png"),
+        checkerboard_overlay(static_img, moving_img),
+    )
     println("   Saved to: $(output_dir)")
 
     # Run registration
     println("\n4. Running affine registration...")
     array_type = USE_GPU ? MtlArray : Array
     reg = AffineRegistration{Float32}(
-        is_3d=false,  # 2D registration
-        scales=(4, 2, 1),
-        iterations=(100, 50, 25),
-        learning_rate=0.01f0,
-        with_translation=true,
-        with_rotation=true,
-        with_zoom=true,
-        with_shear=false,
-        array_type=array_type
+        is_3d = false, # 2D registration
+        scales = (4, 2, 1),
+        iterations = (100, 50, 25),
+        learning_rate = 0.01f0,
+        with_translation = true,
+        with_rotation = true,
+        with_zoom = true,
+        with_shear = false,
+        array_type = array_type,
     )
 
-    moved_arr = register(reg, moving_arr, static_arr; verbose=true)
+    moved_arr = register(reg, moving_arr, static_arr; verbose = true)
 
     # Get learned parameters
     affine_matrix = to_cpu(get_affine(reg))
@@ -221,7 +231,10 @@ function run_demo()
     # Save after images
     println("\n6. Saving after images...")
     save(joinpath(output_dir, "moving_after.png"), moved_img)
-    save(joinpath(output_dir, "overlay_after.png"), checkerboard_overlay(static_img, moved_img))
+    save(
+        joinpath(output_dir, "overlay_after.png"),
+        checkerboard_overlay(static_img, moved_img),
+    )
 
     # Create animated GIF showing before/after
     println("\n7. Creating animation GIF...")
@@ -256,13 +269,13 @@ function run_demo()
 
     # Save GIF
     gif_path = joinpath(output_dir, "registration_demo.gif")
-    save(gif_path, cat(frames..., dims=3); fps=10)
+    save(gif_path, cat(frames..., dims = 3); fps = 10)
     println("   Saved animation: $(gif_path)")
 
-    println("\n" * "=" ^ 60)
+    println("\n" * "="^60)
     println("Demo complete!")
     println("Output files in: $(output_dir)")
-    println("=" ^ 60)
+    println("="^60)
 
     return moved_arr, reg
 end

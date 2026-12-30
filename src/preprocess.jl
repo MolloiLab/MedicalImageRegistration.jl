@@ -40,22 +40,16 @@ com = center_of_mass(ccta_image; threshold=-200f0)
 # Returns something like (0.0, 50.0, 70.0) mm near heart center
 ```
 """
-function center_of_mass(
-    image::PhysicalImage{T, 5};
-    threshold::Real = T(-200)
-) where T
+function center_of_mass(image::PhysicalImage{T, 5}; threshold::Real = T(-200)) where {T}
     return _center_of_mass_3d(image, T(threshold))
 end
 
-function center_of_mass(
-    image::PhysicalImage{T, 4};
-    threshold::Real = T(-200)
-) where T
+function center_of_mass(image::PhysicalImage{T, 4}; threshold::Real = T(-200)) where {T}
     return _center_of_mass_2d(image, T(threshold))
 end
 
 # 3D implementation using two-pass approach (avoid scalar indexing)
-function _center_of_mass_3d(image::PhysicalImage{T, 5}, threshold::T) where T
+function _center_of_mass_3d(image::PhysicalImage{T, 5}, threshold::T) where {T}
     data = image.data
     X, Y, Z, C, N = size(data)
     sx, sy, sz = image.spacing
@@ -125,7 +119,7 @@ function _center_of_mass_3d(image::PhysicalImage{T, 5}, threshold::T) where T
 end
 
 # 2D implementation
-function _center_of_mass_2d(image::PhysicalImage{T, 4}, threshold::T) where T
+function _center_of_mass_2d(image::PhysicalImage{T, 4}, threshold::T) where {T}
     data = image.data
     X, Y, C, N = size(data)
     sx, sy = spatial_spacing(image)
@@ -209,19 +203,19 @@ nc_aligned, translation = align_centers(nc_physical, ccta_physical)
 function align_centers(
     moving::PhysicalImage{T, 5},
     static::PhysicalImage{T, 5};
-    threshold::Real = T(-200)
-) where T
+    threshold::Real = T(-200),
+) where {T}
     thresh = T(threshold)
 
     # Compute centers of mass
-    com_static = center_of_mass(static; threshold=thresh)
-    com_moving = center_of_mass(moving; threshold=thresh)
+    com_static = center_of_mass(static; threshold = thresh)
+    com_moving = center_of_mass(moving; threshold = thresh)
 
     # Translation to align moving COM to static COM
     translation = (
         com_static[1] - com_moving[1],
         com_static[2] - com_moving[2],
-        com_static[3] - com_moving[3]
+        com_static[3] - com_moving[3],
     )
 
     # Create new PhysicalImage with adjusted origin
@@ -229,10 +223,10 @@ function align_centers(
     new_origin = (
         moving.origin[1] + translation[1],
         moving.origin[2] + translation[2],
-        moving.origin[3] + translation[3]
+        moving.origin[3] + translation[3],
     )
 
-    translated = PhysicalImage(moving.data; spacing=moving.spacing, origin=new_origin)
+    translated = PhysicalImage(moving.data; spacing = moving.spacing, origin = new_origin)
 
     return translated, translation
 end
@@ -240,24 +234,22 @@ end
 function align_centers(
     moving::PhysicalImage{T, 4},
     static::PhysicalImage{T, 4};
-    threshold::Real = T(-200)
-) where T
+    threshold::Real = T(-200),
+) where {T}
     thresh = T(threshold)
 
-    com_static = center_of_mass(static; threshold=thresh)
-    com_moving = center_of_mass(moving; threshold=thresh)
+    com_static = center_of_mass(static; threshold = thresh)
+    com_moving = center_of_mass(moving; threshold = thresh)
 
-    translation = (
-        com_static[1] - com_moving[1],
-        com_static[2] - com_moving[2]
+    translation = (com_static[1] - com_moving[1], com_static[2] - com_moving[2])
+
+    new_origin = (moving.origin[1] + translation[1], moving.origin[2] + translation[2])
+
+    translated = PhysicalImage(
+        moving.data;
+        spacing = (moving.spacing[1], moving.spacing[2]),
+        origin = new_origin,
     )
-
-    new_origin = (
-        moving.origin[1] + translation[1],
-        moving.origin[2] + translation[2]
-    )
-
-    translated = PhysicalImage(moving.data; spacing=(moving.spacing[1], moving.spacing[2]), origin=new_origin)
 
     return translated, translation
 end
@@ -290,8 +282,8 @@ end
 """
 function compute_overlap_region(
     img1::PhysicalImage{T, 5},
-    img2::PhysicalImage{T, 5}
-) where T
+    img2::PhysicalImage{T, 5},
+) where {T}
     # Get bounding boxes
     bb1 = _get_bounding_box_3d(img1)
     bb2 = _get_bounding_box_3d(img2)
@@ -300,75 +292,62 @@ function compute_overlap_region(
     min_corner = (
         max(bb1.min[1], bb2.min[1]),
         max(bb1.min[2], bb2.min[2]),
-        max(bb1.min[3], bb2.min[3])
+        max(bb1.min[3], bb2.min[3]),
     )
     max_corner = (
         min(bb1.max[1], bb2.max[1]),
         min(bb1.max[2], bb2.max[2]),
-        min(bb1.max[3], bb2.max[3])
+        min(bb1.max[3], bb2.max[3]),
     )
 
     # Check if valid overlap exists
     if min_corner[1] >= max_corner[1] ||
-       min_corner[2] >= max_corner[2] ||
-       min_corner[3] >= max_corner[3]
+            min_corner[2] >= max_corner[2] ||
+            min_corner[3] >= max_corner[3]
         return nothing
     end
 
-    return (min=min_corner, max=max_corner)
+    return (min = min_corner, max = max_corner)
 end
 
 function compute_overlap_region(
     img1::PhysicalImage{T, 4},
-    img2::PhysicalImage{T, 4}
-) where T
+    img2::PhysicalImage{T, 4},
+) where {T}
     bb1 = _get_bounding_box_2d(img1)
     bb2 = _get_bounding_box_2d(img2)
 
-    min_corner = (
-        max(bb1.min[1], bb2.min[1]),
-        max(bb1.min[2], bb2.min[2])
-    )
-    max_corner = (
-        min(bb1.max[1], bb2.max[1]),
-        min(bb1.max[2], bb2.max[2])
-    )
+    min_corner = (max(bb1.min[1], bb2.min[1]), max(bb1.min[2], bb2.min[2]))
+    max_corner = (min(bb1.max[1], bb2.max[1]), min(bb1.max[2], bb2.max[2]))
 
     if min_corner[1] >= max_corner[1] || min_corner[2] >= max_corner[2]
         return nothing
     end
 
-    return (min=min_corner, max=max_corner)
+    return (min = min_corner, max = max_corner)
 end
 
 # Helper to get bounding box in physical coordinates
-function _get_bounding_box_3d(img::PhysicalImage{T, 5}) where T
+function _get_bounding_box_3d(img::PhysicalImage{T, 5}) where {T}
     X, Y, Z, C, N = size(img.data)
     ox, oy, oz = img.origin
     sx, sy, sz = img.spacing
 
     min_corner = (ox, oy, oz)
-    max_corner = (
-        ox + (X - 1) * sx,
-        oy + (Y - 1) * sy,
-        oz + (Z - 1) * sz
-    )
+    max_corner = (ox + (X - 1) * sx, oy + (Y - 1) * sy, oz + (Z - 1) * sz)
 
-    return (min=min_corner, max=max_corner)
+    return (min = min_corner, max = max_corner)
 end
 
-function _get_bounding_box_2d(img::PhysicalImage{T, 4}) where T
+function _get_bounding_box_2d(img::PhysicalImage{T, 4}) where {T}
     X, Y, C, N = size(img.data)
     ox, oy = img.origin[1], img.origin[2]
     sx, sy = spatial_spacing(img)
 
     min_corner = (ox, oy)
-    max_corner = (
-        ox + (X - 1) * sx,
-        oy + (Y - 1) * sy
-    )
+    max_corner = (ox + (X - 1) * sx, oy + (Y - 1) * sy)
 
-    return (min=min_corner, max=max_corner)
+    return (min = min_corner, max = max_corner)
 end
 
 # ============================================================================
@@ -397,10 +376,7 @@ overlap = compute_overlap_region(img1, img2)
 cropped = crop_to_overlap(img1, overlap)
 ```
 """
-function crop_to_overlap(
-    image::PhysicalImage{T, 5},
-    region
-) where T
+function crop_to_overlap(image::PhysicalImage{T, 5}, region) where {T}
     X, Y, Z, C, N = size(image.data)
     ox, oy, oz = image.origin
     sx, sy, sz = image.spacing
@@ -426,19 +402,12 @@ function crop_to_overlap(
     cropped_data = _crop_3d(image.data, i_start, i_end, j_start, j_end, k_start, k_end)
 
     # Compute new origin (physical position of first voxel in cropped image)
-    new_origin = (
-        ox + (i_start - 1) * sx,
-        oy + (j_start - 1) * sy,
-        oz + (k_start - 1) * sz
-    )
+    new_origin = (ox + (i_start - 1) * sx, oy + (j_start - 1) * sy, oz + (k_start - 1) * sz)
 
-    return PhysicalImage(cropped_data; spacing=image.spacing, origin=new_origin)
+    return PhysicalImage(cropped_data; spacing = image.spacing, origin = new_origin)
 end
 
-function crop_to_overlap(
-    image::PhysicalImage{T, 4},
-    region
-) where T
+function crop_to_overlap(image::PhysicalImage{T, 4}, region) where {T}
     X, Y, C, N = size(image.data)
     ox, oy = image.origin[1], image.origin[2]
     sx, sy = spatial_spacing(image)
@@ -455,21 +424,25 @@ function crop_to_overlap(
 
     cropped_data = _crop_2d(image.data, i_start, i_end, j_start, j_end)
 
-    new_origin = (
-        ox + (i_start - 1) * sx,
-        oy + (j_start - 1) * sy
-    )
+    new_origin = (ox + (i_start - 1) * sx, oy + (j_start - 1) * sy)
 
-    return PhysicalImage(cropped_data; spacing=(image.spacing[1], image.spacing[2]), origin=new_origin)
+    return PhysicalImage(
+        cropped_data;
+        spacing = (image.spacing[1], image.spacing[2]),
+        origin = new_origin,
+    )
 end
 
 # GPU-compatible cropping
 function _crop_3d(
     data::AbstractArray{T, 5},
-    i_start::Int, i_end::Int,
-    j_start::Int, j_end::Int,
-    k_start::Int, k_end::Int
-) where T
+    i_start::Int,
+    i_end::Int,
+    j_start::Int,
+    j_end::Int,
+    k_start::Int,
+    k_end::Int,
+) where {T}
     X_in, Y_in, Z_in, C, N = size(data)
     X_out = i_end - i_start + 1
     Y_out = j_end - j_start + 1
@@ -503,9 +476,11 @@ end
 
 function _crop_2d(
     data::AbstractArray{T, 4},
-    i_start::Int, i_end::Int,
-    j_start::Int, j_end::Int
-) where T
+    i_start::Int,
+    i_end::Int,
+    j_start::Int,
+    j_end::Int,
+) where {T}
     X_in, Y_in, C, N = size(data)
     X_out = i_end - i_start + 1
     Y_out = j_end - j_start + 1
@@ -563,21 +538,25 @@ windowed = window_intensity(ct_image; min_hu=-100f0, max_hu=300f0)
 function window_intensity(
     data::AbstractArray{T};
     min_hu::Real = T(-200),
-    max_hu::Real = T(1000)
-) where T
+    max_hu::Real = T(1000),
+) where {T}
     return _window_intensity_impl(data, T(min_hu), T(max_hu))
 end
 
 function window_intensity(
     image::PhysicalImage{T, N};
     min_hu::Real = T(-200),
-    max_hu::Real = T(1000)
+    max_hu::Real = T(1000),
 ) where {T, N}
     windowed_data = _window_intensity_impl(image.data, T(min_hu), T(max_hu))
-    return PhysicalImage{T, N, typeof(windowed_data)}(windowed_data, image.spacing, image.origin)
+    return PhysicalImage{T, N, typeof(windowed_data)}(
+        windowed_data,
+        image.spacing,
+        image.origin,
+    )
 end
 
-function _window_intensity_impl(data::AbstractArray{T}, min_val::T, max_val::T) where T
+function _window_intensity_impl(data::AbstractArray{T}, min_val::T, max_val::T) where {T}
     output = _new(data)
 
     _each(output) do idx
@@ -606,7 +585,10 @@ Contains information about preprocessing steps applied.
 """
 struct PreprocessInfo{T}
     translation::NTuple{3, T}
-    overlap_region::Union{Nothing, NamedTuple{(:min, :max), Tuple{NTuple{3, T}, NTuple{3, T}}}}
+    overlap_region::Union{
+        Nothing,
+        NamedTuple{(:min, :max), Tuple{NTuple{3, T}, NTuple{3, T}}},
+    }
     com_moving::NTuple{3, T}
     com_static::NTuple{3, T}
 end
@@ -667,29 +649,31 @@ function preprocess_for_registration(
     window_hu::Bool = true,
     min_hu::Real = T(-200),
     max_hu::Real = T(1000),
-    com_threshold::Real = T(-200)
-) where T
+    com_threshold::Real = T(-200),
+) where {T}
     target_res = T(registration_resolution)
     thresh = T(com_threshold)
 
     # Step 1: Compute initial centers of mass
-    com_moving_orig = center_of_mass(moving; threshold=thresh)
-    com_static_orig = center_of_mass(static; threshold=thresh)
+    com_moving_orig = center_of_mass(moving; threshold = thresh)
+    com_static_orig = center_of_mass(static; threshold = thresh)
 
     # Step 2: Align centers of mass (if requested)
     translation = (zero(T), zero(T), zero(T))
     moving_aligned = moving
 
     if align_com
-        moving_aligned, translation = align_centers(moving, static; threshold=thresh)
+        moving_aligned, translation = align_centers(moving, static; threshold = thresh)
     end
 
     # Step 3: Compute overlap region
     overlap = compute_overlap_region(moving_aligned, static)
 
     if isnothing(overlap)
-        error("Images do not overlap in physical space after COM alignment! " *
-              "Check that both images cover the same anatomical region.")
+        error(
+            "Images do not overlap in physical space after COM alignment! " *
+                "Check that both images cover the same anatomical region.",
+        )
     end
 
     # Step 4: Crop to overlap (if requested)
@@ -703,16 +687,24 @@ function preprocess_for_registration(
 
     # Step 5: Resample to registration resolution
     target_spacing = (target_res, target_res, target_res)
-    moving_resampled = resample(moving_cropped, target_spacing; interpolation=:bilinear)
-    static_resampled = resample(static_cropped, target_spacing; interpolation=:bilinear)
+    moving_resampled = resample(moving_cropped, target_spacing; interpolation = :bilinear)
+    static_resampled = resample(static_cropped, target_spacing; interpolation = :bilinear)
 
     # Step 6: Window intensities (if requested)
     moving_final = moving_resampled
     static_final = static_resampled
 
     if window_hu
-        moving_final = window_intensity(moving_resampled; min_hu=T(min_hu), max_hu=T(max_hu))
-        static_final = window_intensity(static_resampled; min_hu=T(min_hu), max_hu=T(max_hu))
+        moving_final = window_intensity(
+            moving_resampled;
+            min_hu = T(min_hu),
+            max_hu = T(max_hu),
+        )
+        static_final = window_intensity(
+            static_resampled;
+            min_hu = T(min_hu),
+            max_hu = T(max_hu),
+        )
     end
 
     # Build preprocessing info
@@ -722,8 +714,10 @@ function preprocess_for_registration(
     com_static_3d = (T(com_static_orig[1]), T(com_static_orig[2]), T(com_static_orig[3]))
 
     overlap_typed = if !isnothing(overlap)
-        (min=(T(overlap.min[1]), T(overlap.min[2]), T(overlap.min[3])),
-         max=(T(overlap.max[1]), T(overlap.max[2]), T(overlap.max[3])))
+        (
+            min = (T(overlap.min[1]), T(overlap.min[2]), T(overlap.min[3])),
+            max = (T(overlap.max[1]), T(overlap.max[2]), T(overlap.max[3])),
+        )
     else
         nothing
     end
@@ -743,21 +737,21 @@ function preprocess_for_registration(
     window_hu::Bool = true,
     min_hu::Real = T(-200),
     max_hu::Real = T(1000),
-    com_threshold::Real = T(-200)
-) where T
+    com_threshold::Real = T(-200),
+) where {T}
     target_res = T(registration_resolution)
     thresh = T(com_threshold)
 
     # Step 1: Compute initial centers of mass
-    com_moving_orig = center_of_mass(moving; threshold=thresh)
-    com_static_orig = center_of_mass(static; threshold=thresh)
+    com_moving_orig = center_of_mass(moving; threshold = thresh)
+    com_static_orig = center_of_mass(static; threshold = thresh)
 
     # Step 2: Align centers of mass (if requested)
     translation = (zero(T), zero(T))
     moving_aligned = moving
 
     if align_com
-        moving_aligned, translation = align_centers(moving, static; threshold=thresh)
+        moving_aligned, translation = align_centers(moving, static; threshold = thresh)
     end
 
     # Step 3: Compute overlap region
@@ -778,16 +772,24 @@ function preprocess_for_registration(
 
     # Step 5: Resample to registration resolution
     target_spacing = (target_res, target_res)
-    moving_resampled = resample(moving_cropped, target_spacing; interpolation=:bilinear)
-    static_resampled = resample(static_cropped, target_spacing; interpolation=:bilinear)
+    moving_resampled = resample(moving_cropped, target_spacing; interpolation = :bilinear)
+    static_resampled = resample(static_cropped, target_spacing; interpolation = :bilinear)
 
     # Step 6: Window intensities (if requested)
     moving_final = moving_resampled
     static_final = static_resampled
 
     if window_hu
-        moving_final = window_intensity(moving_resampled; min_hu=T(min_hu), max_hu=T(max_hu))
-        static_final = window_intensity(static_resampled; min_hu=T(min_hu), max_hu=T(max_hu))
+        moving_final = window_intensity(
+            moving_resampled;
+            min_hu = T(min_hu),
+            max_hu = T(max_hu),
+        )
+        static_final = window_intensity(
+            static_resampled;
+            min_hu = T(min_hu),
+            max_hu = T(max_hu),
+        )
     end
 
     # Build preprocessing info (pad to 3D for consistency)
@@ -796,8 +798,10 @@ function preprocess_for_registration(
     com_static_3d = (T(com_static_orig[1]), T(com_static_orig[2]), zero(T))
 
     overlap_typed = if !isnothing(overlap)
-        (min=(T(overlap.min[1]), T(overlap.min[2]), zero(T)),
-         max=(T(overlap.max[1]), T(overlap.max[2]), zero(T)))
+        (
+            min = (T(overlap.min[1]), T(overlap.min[2]), zero(T)),
+            max = (T(overlap.max[1]), T(overlap.max[2]), zero(T)),
+        )
     else
         nothing
     end

@@ -24,12 +24,10 @@ else
 end
 
 @testset "SyN Registration" begin
-
     # =========================================================================
     # spatial_transform Tests
     # =========================================================================
     @testset "spatial_transform" begin
-
         @testset "identity displacement" begin
             # Zero displacement should return same image
             X, Y, Z, C, N = 8, 8, 8, 1, 1
@@ -44,7 +42,7 @@ end
 
             @test result isa typeof(x)
             @test size(result) == size(x)
-            @test isapprox(Array(result), x_cpu, rtol=1e-4, atol=1e-5)
+            @test isapprox(Array(result), x_cpu, rtol = 1.0e-4, atol = 1.0e-5)
         end
 
         @testset "small displacement" begin
@@ -55,7 +53,7 @@ end
 
             # Small uniform displacement
             v_cpu = zeros(Float32, X, Y, Z, 3, N)
-            v_cpu[:, :, :, 1, :] .= 0.1f0  # Small x displacement
+            v_cpu[:, :, :, 1, :] .= 0.1f0 # Small x displacement
             v = ArrayType(v_cpu)
 
             result = spatial_transform(x, v)
@@ -63,7 +61,7 @@ end
             @test result isa typeof(x)
             @test size(result) == size(x)
             # Result should be different from input
-            @test !isapprox(Array(result), Array(x), rtol=1e-2)
+            @test !isapprox(Array(result), Array(x), rtol = 1.0e-2)
             @test all(isfinite, Array(result))
         end
     end
@@ -72,15 +70,14 @@ end
     # diffeomorphic_transform Tests
     # =========================================================================
     @testset "diffeomorphic_transform" begin
-
         @testset "zero velocity gives zero displacement" begin
             X, Y, Z, N = 8, 8, 8, 1
             v = ArrayType(zeros(Float32, X, Y, Z, 3, N))
 
-            result = diffeomorphic_transform(v; time_steps=7)
+            result = diffeomorphic_transform(v; time_steps = 7)
 
             @test result isa typeof(v)
-            @test all(x -> abs(x) < 1e-6, Array(result))
+            @test all(x -> abs(x) < 1.0e-6, Array(result))
         end
 
         @testset "small velocity field" begin
@@ -90,7 +87,7 @@ end
             v_cpu = randn(Float32, X, Y, Z, 3, N) .* 0.01f0
             v = ArrayType(v_cpu)
 
-            result = diffeomorphic_transform(v; time_steps=3)
+            result = diffeomorphic_transform(v; time_steps = 3)
 
             @test result isa typeof(v)
             @test size(result) == size(v)
@@ -104,7 +101,7 @@ end
             v_cpu = randn(Float32, X, Y, Z, 3, N) .* 0.1f0
             v = ArrayType(v_cpu)
 
-            result = diffeomorphic_transform(v; time_steps=7)
+            result = diffeomorphic_transform(v; time_steps = 7)
 
             @test all(isfinite, Array(result))
         end
@@ -115,7 +112,7 @@ end
             v = ArrayType(randn(Float32, X, Y, Z, 3, N) .* 0.05f0)
 
             for time_steps in [5, 7, 9]
-                result = diffeomorphic_transform(v; time_steps=time_steps)
+                result = diffeomorphic_transform(v; time_steps = time_steps)
 
                 @test size(result) == (X, Y, Z, 3, N)
                 @test all(isfinite, Array(result))
@@ -128,7 +125,7 @@ end
 
             v = ArrayType(randn(Float32, X, Y, Z, 3, N) .* 0.05f0)
 
-            result = diffeomorphic_transform(v; time_steps=7)
+            result = diffeomorphic_transform(v; time_steps = 7)
 
             @test size(result) == (X, Y, Z, 3, N)
             @test all(isfinite, Array(result))
@@ -139,7 +136,6 @@ end
     # composition_transform Tests
     # =========================================================================
     @testset "composition_transform" begin
-
         @testset "identity composition" begin
             X, Y, Z, N = 8, 8, 8, 1
             v1 = ArrayType(zeros(Float32, X, Y, Z, 3, N))
@@ -147,7 +143,7 @@ end
 
             result = composition_transform(v1, v2)
 
-            @test all(x -> abs(x) < 1e-6, Array(result))
+            @test all(x -> abs(x) < 1.0e-6, Array(result))
         end
 
         @testset "composition with self" begin
@@ -174,7 +170,7 @@ end
             # Compose v1 with zero: result = v2 + v1(v2) = 0 + v1(0) = v1
             result = composition_transform(v1, v2)
 
-            @test isapprox(Array(result), v1_cpu, rtol=1e-4, atol=1e-5)
+            @test isapprox(Array(result), v1_cpu, rtol = 1.0e-4, atol = 1.0e-5)
         end
     end
 
@@ -182,7 +178,6 @@ end
     # gauss_smoothing Tests
     # =========================================================================
     @testset "gauss_smoothing" begin
-
         @testset "small sigma returns similar" begin
             Random.seed!(102)
             X, Y, Z, C, N = 16, 16, 16, 3, 1
@@ -194,7 +189,7 @@ end
             @test result isa typeof(x)
             @test size(result) == size(x)
             # Very small sigma should return almost the same
-            @test isapprox(Array(result), x_cpu, rtol=0.2)
+            @test isapprox(Array(result), x_cpu, rtol = 0.2)
         end
 
         @testset "smoothing reduces variance" begin
@@ -226,7 +221,6 @@ end
     # linear_elasticity Tests
     # =========================================================================
     @testset "linear_elasticity" begin
-
         @testset "zero flow has zero energy" begin
             X, Y, Z, N = 16, 16, 16, 1
             flow = ArrayType(zeros(Float32, X, Y, Z, 3, N))
@@ -234,7 +228,7 @@ end
             result = linear_elasticity(flow)
 
             loss_val = Array(result)[1]
-            @test loss_val < 1e-6
+            @test loss_val < 1.0e-6
         end
 
         @testset "non-zero flow has positive energy" begin
@@ -255,9 +249,8 @@ end
     # SyNRegistration Struct Tests
     # =========================================================================
     @testset "SyNRegistration struct" begin
-
         @testset "constructor defaults" begin
-            reg = SyNRegistration{Float32}(array_type=ArrayType)
+            reg = SyNRegistration{Float32}(array_type = ArrayType)
 
             @test reg.scales == (4, 2, 1)
             @test reg.iterations == (30, 30, 10)
@@ -268,12 +261,12 @@ end
 
         @testset "custom parameters" begin
             reg = SyNRegistration{Float32}(
-                scales=(2,),
-                iterations=(10,),
-                learning_rate=0.001f0,
-                time_steps=5,
-                sigma_flow=0.5f0,
-                array_type=ArrayType
+                scales = (2,),
+                iterations = (10,),
+                learning_rate = 0.001f0,
+                time_steps = 5,
+                sigma_flow = 0.5f0,
+                array_type = ArrayType,
             )
 
             @test reg.scales == (2,)
@@ -284,9 +277,9 @@ end
 
         @testset "reset!" begin
             reg = SyNRegistration{Float32}(
-                scales=(2,),
-                iterations=(5,),
-                array_type=ArrayType
+                scales = (2,),
+                iterations = (5,),
+                array_type = ArrayType,
             )
 
             # Simulate having velocity fields
@@ -311,7 +304,6 @@ end
     # SyNRegistration fit! Tests
     # =========================================================================
     @testset "SyNRegistration fit!" begin
-
         @testset "basic 3D registration" begin
             X, Y, Z, C, N = 16, 16, 16, 1, 1
 
@@ -333,12 +325,12 @@ end
             static = ArrayType(static_cpu)
 
             reg = SyNRegistration{Float32}(
-                scales=(2,),
-                iterations=(5,),
-                learning_rate=0.01f0,
-                time_steps=3,
-                verbose=false,
-                array_type=ArrayType
+                scales = (2,),
+                iterations = (5,),
+                learning_rate = 0.01f0,
+                time_steps = 3,
+                verbose = false,
+                array_type = ArrayType,
             )
 
             # This should not error
@@ -357,12 +349,12 @@ end
             static = ArrayType(rand(Float32, X, Y, Z, C, N))
 
             reg = SyNRegistration{Float32}(
-                scales=(2,),
-                iterations=(10,),
-                learning_rate=0.01f0,
-                time_steps=3,
-                verbose=false,
-                array_type=ArrayType
+                scales = (2,),
+                iterations = (10,),
+                learning_rate = 0.01f0,
+                time_steps = 3,
+                verbose = false,
+                array_type = ArrayType,
             )
 
             fit!(reg, moving, static)
@@ -378,7 +370,6 @@ end
     # apply_flows Tests
     # =========================================================================
     @testset "apply_flows" begin
-
         @testset "basic flow application" begin
             Random.seed!(300)
             X, Y, Z, C, N = 8, 8, 8, 1, 1
@@ -389,9 +380,9 @@ end
             v_yx = ArrayType(randn(Float32, X, Y, Z, 3, N) .* 0.01f0)
 
             reg = SyNRegistration{Float32}(
-                time_steps=3,
-                verbose=false,
-                array_type=ArrayType
+                time_steps = 3,
+                verbose = false,
+                array_type = ArrayType,
             )
 
             images, flows = apply_flows(reg, x, y, v_xy, v_yx)
@@ -426,16 +417,16 @@ end
             v_yx = ArrayType(zeros(Float32, X, Y, Z, 3, N))
 
             reg = SyNRegistration{Float32}(
-                time_steps=3,
-                verbose=false,
-                array_type=ArrayType
+                time_steps = 3,
+                verbose = false,
+                array_type = ArrayType,
             )
 
             images, flows = apply_flows(reg, x, y, v_xy, v_yx)
 
             # With zero velocity, images should be unchanged (approximately)
-            @test isapprox(Array(images[:xy_full]), x_cpu, rtol=1e-4, atol=1e-5)
-            @test isapprox(Array(images[:yx_full]), y_cpu, rtol=1e-4, atol=1e-5)
+            @test isapprox(Array(images[:xy_full]), x_cpu, rtol = 1.0e-4, atol = 1.0e-5)
+            @test isapprox(Array(images[:yx_full]), y_cpu, rtol = 1.0e-4, atol = 1.0e-5)
         end
     end
 
@@ -443,7 +434,6 @@ end
     # SyN transform Tests
     # =========================================================================
     @testset "transform" begin
-
         @testset "transform after fit" begin
             Random.seed!(400)
             X, Y, Z, C, N = 16, 16, 16, 1, 1
@@ -452,23 +442,23 @@ end
             static = ArrayType(rand(Float32, X, Y, Z, C, N))
 
             reg = SyNRegistration{Float32}(
-                scales=(2,),
-                iterations=(3,),
-                time_steps=3,
-                verbose=false,
-                array_type=ArrayType
+                scales = (2,),
+                iterations = (3,),
+                time_steps = 3,
+                verbose = false,
+                array_type = ArrayType,
             )
 
             fit!(reg, moving, static)
 
             # Forward transform
-            moved = transform(reg, moving; direction=:forward)
+            moved = transform(reg, moving; direction = :forward)
             @test moved isa typeof(moving)
             @test size(moved) == size(moving)
             @test all(isfinite, Array(moved))
 
             # Inverse transform
-            moved_inv = transform(reg, static; direction=:inverse)
+            moved_inv = transform(reg, static; direction = :inverse)
             @test moved_inv isa typeof(static)
             @test size(moved_inv) == size(static)
             @test all(isfinite, Array(moved_inv))
@@ -479,7 +469,6 @@ end
     # Diffeomorphism Property Tests
     # =========================================================================
     @testset "Diffeomorphism properties" begin
-
         @testset "inverse composition" begin
             # exp(v) ∘ exp(-v) ≈ identity (within numerical tolerance)
             Random.seed!(500)
@@ -489,8 +478,8 @@ end
             v = ArrayType(randn(Float32, X, Y, Z, 3, N) .* 0.05f0)
 
             # Forward and inverse flows
-            flow_pos = diffeomorphic_transform(v; time_steps=5)
-            flow_neg = diffeomorphic_transform(-v; time_steps=5)
+            flow_pos = diffeomorphic_transform(v; time_steps = 5)
+            flow_neg = diffeomorphic_transform(-v; time_steps = 5)
 
             # Compose forward with inverse
             composed = composition_transform(flow_pos, flow_neg)
@@ -506,14 +495,14 @@ end
 
             v = ArrayType(randn(Float32, X, Y, Z, 3, N) .* 0.1f0)
 
-            flow = diffeomorphic_transform(v; time_steps=7)
+            flow = diffeomorphic_transform(v; time_steps = 7)
 
             flow_cpu = Array(flow)
 
             # Check that flow is smooth (finite differences should be bounded)
-            grad_x = diff(flow_cpu, dims=1)
-            grad_y = diff(flow_cpu, dims=2)
-            grad_z = diff(flow_cpu, dims=3)
+            grad_x = diff(flow_cpu, dims = 1)
+            grad_y = diff(flow_cpu, dims = 2)
+            grad_z = diff(flow_cpu, dims = 3)
 
             # Smoothness: gradients shouldn't be too large
             @test maximum(abs.(grad_x)) < 1.0f0
@@ -526,7 +515,6 @@ end
     # Full Registration Test
     # =========================================================================
     @testset "Full registration" begin
-
         @testset "register function" begin
             Random.seed!(600)
             X, Y, Z, C, N = 16, 16, 16, 1, 1
@@ -534,9 +522,9 @@ end
             # Create Gaussian blob as static
             static_cpu = zeros(Float32, X, Y, Z, C, N)
             for i in 1:X, j in 1:Y, k in 1:Z
-                dx = (i - X/2) / (X/4)
-                dy = (j - Y/2) / (Y/4)
-                dz = (k - Z/2) / (Z/4)
+                dx = (i - X / 2) / (X / 4)
+                dy = (j - Y / 2) / (Y / 4)
+                dz = (k - Z / 2) / (Z / 4)
                 static_cpu[i, j, k, 1, 1] = exp(-(dx^2 + dy^2 + dz^2))
             end
 
@@ -544,9 +532,9 @@ end
             shift = 2
             moving_cpu = zeros(Float32, X, Y, Z, C, N)
             for i in 1:X, j in 1:Y, k in 1:Z
-                dx = (i - X/2 - shift) / (X/4)
-                dy = (j - Y/2) / (Y/4)
-                dz = (k - Z/2) / (Z/4)
+                dx = (i - X / 2 - shift) / (X / 4)
+                dy = (j - Y / 2) / (Y / 4)
+                dz = (k - Z / 2) / (Z / 4)
                 moving_cpu[i, j, k, 1, 1] = exp(-(dx^2 + dy^2 + dz^2))
             end
 
@@ -554,12 +542,12 @@ end
             static = ArrayType(static_cpu)
 
             reg = SyNRegistration{Float32}(
-                scales=(4, 2),
-                iterations=(5, 5),
-                learning_rate=0.01f0,
-                time_steps=5,
-                verbose=false,
-                array_type=ArrayType
+                scales = (4, 2),
+                iterations = (5, 5),
+                learning_rate = 0.01f0,
+                time_steps = 5,
+                verbose = false,
+                array_type = ArrayType,
             )
 
             moved_xy, moved_yx, flow_xy, flow_yx = register(reg, moving, static)

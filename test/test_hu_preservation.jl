@@ -19,7 +19,7 @@ include("test_helpers.jl")
         # Random grid within bounds
         grid = (rand(StableRNG(101), Float32, 2, 12, 12, 1) .- 0.5f0) .* 1.8f0
 
-        output = grid_sample(input, grid; interpolation=:nearest)
+        output = grid_sample(input, grid; interpolation = :nearest)
 
         # All non-zero output values must be present in input
         input_vals = Set(vec(input))
@@ -33,7 +33,7 @@ include("test_helpers.jl")
         input = rand(rng, Float32, 8, 8, 8, 1, 1)
         grid = (rand(StableRNG(111), Float32, 3, 6, 6, 6, 1) .- 0.5f0) .* 1.8f0
 
-        output = grid_sample(input, grid; interpolation=:nearest)
+        output = grid_sample(input, grid; interpolation = :nearest)
 
         input_vals = Set(vec(input))
         output_vals = Set(filter(!iszero, vec(output)))
@@ -46,8 +46,8 @@ include("test_helpers.jl")
         input = rand(rng, Float32, 16, 16, 1, 1)
         grid = (rand(StableRNG(121), Float32, 2, 12, 12, 1) .- 0.5f0) .* 1.8f0
 
-        output_nearest = grid_sample(input, grid; interpolation=:nearest)
-        output_bilinear = grid_sample(input, grid; interpolation=:bilinear)
+        output_nearest = grid_sample(input, grid; interpolation = :nearest)
+        output_bilinear = grid_sample(input, grid; interpolation = :bilinear)
 
         # Bilinear typically creates more unique values than nearest
         nearest_vals = Set(vec(output_nearest))
@@ -66,7 +66,7 @@ include("test_helpers.jl")
             input_mtl = MtlArray(input_cpu)
             grid_mtl = MtlArray(grid_cpu)
 
-            output_mtl = grid_sample(input_mtl, grid_mtl; interpolation=:nearest)
+            output_mtl = grid_sample(input_mtl, grid_mtl; interpolation = :nearest)
 
             @test output_mtl isa MtlArray
 
@@ -83,7 +83,7 @@ include("test_helpers.jl")
             input_mtl = MtlArray(input_cpu)
             grid_mtl = MtlArray(grid_cpu)
 
-            output_mtl = grid_sample(input_mtl, grid_mtl; interpolation=:nearest)
+            output_mtl = grid_sample(input_mtl, grid_mtl; interpolation = :nearest)
 
             @test output_mtl isa MtlArray
 
@@ -105,15 +105,15 @@ end
         input = rand(rng, Float32, 16, 16, 1, 1)
 
         reg = AffineRegistration{Float32}(
-            is_3d=false,
-            scales=(4,),
-            iterations=(10,),
-            array_type=Array
+            is_3d = false,
+            scales = (4,),
+            iterations = (10,),
+            array_type = Array,
         )
 
         # Apply some transformation
-        moved_bilinear = transform(reg, input; interpolation=:bilinear)
-        moved_nearest = transform(reg, input; interpolation=:nearest)
+        moved_bilinear = transform(reg, input; interpolation = :bilinear)
+        moved_nearest = transform(reg, input; interpolation = :nearest)
 
         # Nearest should preserve input values
         input_vals = Set(vec(input))
@@ -130,15 +130,21 @@ end
         static = circshift(moving, (2, 2, 0, 0))
 
         reg = AffineRegistration{Float32}(
-            is_3d=false,
-            scales=(4,),
-            iterations=(30,),
-            learning_rate=0.1f0,
-            array_type=Array
+            is_3d = false,
+            scales = (4,),
+            iterations = (30,),
+            learning_rate = 0.1f0,
+            array_type = Array,
         )
 
         # Register with nearest interpolation for final output
-        moved = register(reg, moving, static; verbose=false, final_interpolation=:nearest)
+        moved = register(
+            reg,
+            moving,
+            static;
+            verbose = false,
+            final_interpolation = :nearest,
+        )
 
         # Verify HU preservation
         moving_vals = Set(vec(moving))
@@ -157,14 +163,20 @@ end
             static = MtlArray(static_cpu)
 
             reg = AffineRegistration{Float32}(
-                is_3d=false,
-                scales=(4,),
-                iterations=(30,),
-                learning_rate=0.1f0,
-                array_type=MtlArray
+                is_3d = false,
+                scales = (4,),
+                iterations = (30,),
+                learning_rate = 0.1f0,
+                array_type = MtlArray,
             )
 
-            moved = register(reg, moving, static; verbose=false, final_interpolation=:nearest)
+            moved = register(
+                reg,
+                moving,
+                static;
+                verbose = false,
+                final_interpolation = :nearest,
+            )
 
             @test moved isa MtlArray
 
@@ -203,19 +215,31 @@ end
         ct_shifted = circshift(ct, (2, 2, 0, 0))
 
         reg = AffineRegistration{Float32}(
-            is_3d=false,
-            scales=(2,),
-            iterations=(20,),
-            learning_rate=0.1f0,
-            array_type=Array
+            is_3d = false,
+            scales = (2,),
+            iterations = (20,),
+            learning_rate = 0.1f0,
+            array_type = Array,
         )
 
         # Register with bilinear (creates new values)
-        moved_bilinear = register(reg, ct, ct_shifted; verbose=false, final_interpolation=:bilinear)
+        moved_bilinear = register(
+            reg,
+            ct,
+            ct_shifted;
+            verbose = false,
+            final_interpolation = :bilinear,
+        )
 
         # Register with nearest (preserves exact values)
         reset!(reg)
-        moved_nearest = register(reg, ct, ct_shifted; verbose=false, final_interpolation=:nearest)
+        moved_nearest = register(
+            reg,
+            ct,
+            ct_shifted;
+            verbose = false,
+            final_interpolation = :nearest,
+        )
 
         # Bilinear creates interpolated values
         bilinear_vals = sort(unique(vec(moved_bilinear)))
@@ -237,7 +261,7 @@ end
     @testset "HU min/max preservation" begin
         rng = StableRNG(300)
         # Create CT-like image with known range
-        ct = rand(rng, Float32, 16, 16, 1, 1) .* 2000.0f0 .- 1000.0f0  # Range: -1000 to 1000
+        ct = rand(rng, Float32, 16, 16, 1, 1) .* 2000.0f0 .- 1000.0f0 # Range: -1000 to 1000
 
         original_min = minimum(ct)
         original_max = maximum(ct)
@@ -246,13 +270,19 @@ end
         static = ct .+ randn(StableRNG(301), Float32, 16, 16, 1, 1) .* 0.01f0
 
         reg = AffineRegistration{Float32}(
-            is_3d=false,
-            scales=(2,),
-            iterations=(10,),
-            array_type=Array
+            is_3d = false,
+            scales = (2,),
+            iterations = (10,),
+            array_type = Array,
         )
 
-        moved_nearest = register(reg, ct, static; verbose=false, final_interpolation=:nearest)
+        moved_nearest = register(
+            reg,
+            ct,
+            static;
+            verbose = false,
+            final_interpolation = :nearest,
+        )
 
         # With nearest, min/max of non-padded output should be within original range
         moved_nonzero = filter(!iszero, vec(moved_nearest))
@@ -273,22 +303,34 @@ end
         moving = rand(rng, Float32, 32, 32, 1, 1)
         # Add known translation
         static = zeros(Float32, 32, 32, 1, 1)
-        static[3:end, 3:end, 1, 1] = moving[1:end-2, 1:end-2, 1, 1]
+        static[3:end, 3:end, 1, 1] = moving[1:end - 2, 1:end - 2, 1, 1]
 
         reg = AffineRegistration{Float32}(
-            is_3d=false,
-            scales=(4, 2),
-            iterations=(30, 20),
-            learning_rate=0.05f0,
-            array_type=Array
+            is_3d = false,
+            scales = (4, 2),
+            iterations = (30, 20),
+            learning_rate = 0.05f0,
+            array_type = Array,
         )
 
         # With bilinear output
-        moved_bilinear = register(reg, moving, static; verbose=false, final_interpolation=:bilinear)
+        moved_bilinear = register(
+            reg,
+            moving,
+            static;
+            verbose = false,
+            final_interpolation = :bilinear,
+        )
 
         # With nearest output (same optimization, different final interp)
         reset!(reg)
-        moved_nearest = register(reg, moving, static; verbose=false, final_interpolation=:nearest)
+        moved_nearest = register(
+            reg,
+            moving,
+            static;
+            verbose = false,
+            final_interpolation = :nearest,
+        )
 
         # Both should converge (loss decreases)
         @test length(reg.loss_history) > 0
@@ -305,20 +347,26 @@ end
             rng = StableRNG(410)
             moving_cpu = rand(rng, Float32, 32, 32, 1, 1)
             static_cpu = zeros(Float32, 32, 32, 1, 1)
-            static_cpu[3:end, 3:end, 1, 1] = moving_cpu[1:end-2, 1:end-2, 1, 1]
+            static_cpu[3:end, 3:end, 1, 1] = moving_cpu[1:end - 2, 1:end - 2, 1, 1]
 
             moving = MtlArray(moving_cpu)
             static = MtlArray(static_cpu)
 
             reg = AffineRegistration{Float32}(
-                is_3d=false,
-                scales=(4, 2),
-                iterations=(30, 20),
-                learning_rate=0.05f0,
-                array_type=MtlArray
+                is_3d = false,
+                scales = (4, 2),
+                iterations = (30, 20),
+                learning_rate = 0.05f0,
+                array_type = MtlArray,
             )
 
-            moved = register(reg, moving, static; verbose=false, final_interpolation=:nearest)
+            moved = register(
+                reg,
+                moving,
+                static;
+                verbose = false,
+                final_interpolation = :nearest,
+            )
 
             @test moved isa MtlArray
             @test length(reg.loss_history) > 0
@@ -346,10 +394,10 @@ end
 
         # Step 2: Create registration object
         reg = AffineRegistration{Float32}(
-            is_3d=false,
-            scales=(2,),
-            iterations=(20,),
-            array_type=Array
+            is_3d = false,
+            scales = (2,),
+            iterations = (20,),
+            array_type = Array,
         )
 
         # Step 3: Register with HU preservation (bilinear during optimization, nearest for output)
@@ -357,9 +405,13 @@ end
         # This is the recommended workflow for quantitative CT analysis:
         # - Optimization uses smooth bilinear interpolation for gradient descent
         # - Final output uses nearest-neighbor to preserve exact HU values
-        moved_ct = register(reg, moving_ct, static_ct;
-                           verbose=false,
-                           final_interpolation=:nearest)
+        moved_ct = register(
+            reg,
+            moving_ct,
+            static_ct;
+            verbose = false,
+            final_interpolation = :nearest,
+        )
 
         # Step 4: Verify HU preservation
         # All values in moved_ct should be from original moving_ct
@@ -367,6 +419,6 @@ end
 
         # Alternative: Apply transform to new images with specific interpolation
         # transform(reg, other_ct; interpolation=:nearest)
-        @test true  # Workflow documentation complete
+        @test true # Workflow documentation complete
     end
 end

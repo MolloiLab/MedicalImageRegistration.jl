@@ -14,11 +14,11 @@ include("test_helpers.jl")
 # ============================================================================
 
 # Extract scalar value from 1-element array (works on CPU and GPU)
-function _get_scalar(arr::AbstractArray{T}) where T
-    return AK.reduce(+, arr; init=zero(T))
+function _get_scalar(arr::AbstractArray{T}) where {T}
+    return AK.reduce(+, arr; init = zero(T))
 end
 
-function finite_diff_grad(f, x::AbstractArray{T}, eps::T=T(1e-4)) where T
+function finite_diff_grad(f, x::AbstractArray{T}, eps::T = T(1.0e-4)) where {T}
     grad = similar(x, size(x))
     x_cpu = Array(x)
     for i in eachindex(x_cpu)
@@ -40,14 +40,14 @@ end
         pred = Float32[1, 2, 3, 4]
         target = Float32[1, 2, 3, 4]
         loss = mse_loss(reshape(pred, 4, 1, 1, 1), reshape(target, 4, 1, 1, 1))
-        @test _get_scalar(loss) ≈ 0.0f0 atol=1e-7
+        @test _get_scalar(loss) ≈ 0.0f0 atol = 1.0e-7
 
         # Different values
         pred2 = Float32[1, 2, 3, 4]
         target2 = Float32[2, 3, 4, 5]
         loss2 = mse_loss(reshape(pred2, 4, 1, 1, 1), reshape(target2, 4, 1, 1, 1))
         # MSE = mean((1-2)^2 + (2-3)^2 + (3-4)^2 + (4-5)^2) = mean(1+1+1+1) = 1
-        @test _get_scalar(loss2) ≈ 1.0f0 atol=1e-6
+        @test _get_scalar(loss2) ≈ 1.0f0 atol = 1.0e-6
     end
 
     if METAL_AVAILABLE
@@ -66,7 +66,11 @@ end
 
             # Compare GPU vs CPU result
             loss_cpu = mse_loss(pred_cpu, target_cpu)
-            @test isapprox(_get_scalar(Array(loss_mtl)), _get_scalar(loss_cpu), rtol=1e-5)
+            @test isapprox(
+                _get_scalar(Array(loss_mtl)),
+                _get_scalar(loss_cpu),
+                rtol = 1.0e-5,
+            )
         end
     end
 
@@ -85,7 +89,7 @@ end
         output_codual, pb = with_way_back(
             Both(mse_loss, nothing),
             pred_codual,
-            target_codual
+            target_codual,
         )
 
         # Set upstream gradient (fill 1-element array)
@@ -98,7 +102,7 @@ end
         f_pred = x -> mse_loss(x, target)
         grad_fd = finite_diff_grad(f_pred, pred)
 
-        @test isapprox(pred_fdata, grad_fd, rtol=1e-2)
+        @test isapprox(pred_fdata, grad_fd, rtol = 1.0e-2)
     end
 
     if METAL_AVAILABLE
@@ -118,7 +122,7 @@ end
             output_codual, pb = with_way_back(
                 Both(mse_loss, nothing),
                 pred_codual,
-                target_codual
+                target_codual,
             )
 
             @test output_codual.x isa MtlArray
@@ -142,7 +146,7 @@ end
     @testset "CPU basic test - identical masks" begin
         mask = Float32.(rand(StableRNG(1), 8, 8, 1, 1) .> 0.5)
         score = dice_score(mask, mask)
-        @test _get_scalar(score) ≈ 1.0f0 atol=1e-6
+        @test _get_scalar(score) ≈ 1.0f0 atol = 1.0e-6
     end
 
     @testset "CPU basic test - disjoint masks" begin
@@ -154,7 +158,7 @@ end
 
         score = dice_score(mask1, mask2)
         # Dice of disjoint sets = 0
-        @test _get_scalar(score) ≈ 0.0f0 atol=1e-6
+        @test _get_scalar(score) ≈ 0.0f0 atol = 1.0e-6
     end
 
     if METAL_AVAILABLE
@@ -173,7 +177,11 @@ end
 
             # Compare GPU vs CPU result
             score_cpu = dice_score(pred_cpu, target_cpu)
-            @test isapprox(_get_scalar(Array(score_mtl)), _get_scalar(score_cpu), rtol=1e-5)
+            @test isapprox(
+                _get_scalar(Array(score_mtl)),
+                _get_scalar(score_cpu),
+                rtol = 1.0e-5,
+            )
         end
 
         @testset "Metal GPU test 3D" begin
@@ -190,7 +198,11 @@ end
             @test length(score_mtl) == 1
 
             score_cpu = dice_score(pred_cpu, target_cpu)
-            @test isapprox(_get_scalar(Array(score_mtl)), _get_scalar(score_cpu), rtol=1e-5)
+            @test isapprox(
+                _get_scalar(Array(score_mtl)),
+                _get_scalar(score_cpu),
+                rtol = 1.0e-5,
+            )
         end
     end
 
@@ -205,7 +217,7 @@ end
         output_codual, pb = with_way_back(
             Both(dice_score, nothing),
             Both(pred, pred_fdata),
-            Both(target, target_fdata)
+            Both(target, target_fdata),
         )
 
         fill!(output_codual.dx, 1.0f0)
@@ -213,10 +225,10 @@ end
 
         # Finite difference check (use larger epsilon for this test)
         f_pred = x -> dice_score(x, target)
-        grad_fd = finite_diff_grad(f_pred, pred, Float32(1e-3))
+        grad_fd = finite_diff_grad(f_pred, pred, Float32(1.0e-3))
 
         # Allow slightly larger tolerance due to numerical precision
-        @test isapprox(pred_fdata, grad_fd, rtol=2e-2)
+        @test isapprox(pred_fdata, grad_fd, rtol = 2.0e-2)
     end
 
     if METAL_AVAILABLE
@@ -230,7 +242,7 @@ end
             output_codual, pb = with_way_back(
                 Both(dice_score, nothing),
                 Both(pred_mtl, pred_fdata),
-                Both(target_mtl, target_fdata)
+                Both(target_mtl, target_fdata),
             )
 
             @test output_codual.x isa MtlArray
@@ -247,7 +259,7 @@ end
     @testset "CPU basic test - identical masks" begin
         mask = Float32.(rand(StableRNG(1), 8, 8, 1, 1) .> 0.5)
         loss = dice_loss(mask, mask)
-        @test _get_scalar(loss) ≈ 0.0f0 atol=1e-6
+        @test _get_scalar(loss) ≈ 0.0f0 atol = 1.0e-6
     end
 
     @testset "relation to dice_score" begin
@@ -258,7 +270,7 @@ end
         loss = dice_loss(pred, target)
         score = dice_score(pred, target)
 
-        @test isapprox(_get_scalar(loss), 1.0f0 - _get_scalar(score), atol=1e-6)
+        @test isapprox(_get_scalar(loss), 1.0f0 - _get_scalar(score), atol = 1.0e-6)
     end
 
     if METAL_AVAILABLE
@@ -287,7 +299,7 @@ end
         output_codual, pb = with_way_back(
             Both(dice_loss, nothing),
             Both(pred, pred_fdata),
-            Both(target, target_fdata)
+            Both(target, target_fdata),
         )
 
         fill!(output_codual.dx, 1.0f0)
@@ -295,10 +307,10 @@ end
 
         # Finite difference check (use larger epsilon for stability)
         f_pred = x -> dice_loss(x, target)
-        grad_fd = finite_diff_grad(f_pred, pred, Float32(1e-3))
+        grad_fd = finite_diff_grad(f_pred, pred, Float32(1.0e-3))
 
         # Allow slightly larger tolerance due to numerical precision
-        @test isapprox(pred_fdata, grad_fd, rtol=2e-2)
+        @test isapprox(pred_fdata, grad_fd, rtol = 2.0e-2)
     end
 end
 
@@ -312,10 +324,10 @@ end
         img = rand(rng, Float32, 16, 16, 16, 1, 1)
 
         # Identical images should have high correlation → low loss (negative)
-        loss = ncc_loss(img, img; kernel_size=5)
+        loss = ncc_loss(img, img; kernel_size = 5)
 
         @test isfinite(_get_scalar(loss))
-        @test _get_scalar(loss) < -0.5f0  # Should be strongly negative (high correlation)
+        @test _get_scalar(loss) < -0.5f0 # Should be strongly negative (high correlation)
     end
 
     @testset "CPU basic test - uncorrelated images" begin
@@ -324,7 +336,7 @@ end
         img1 = rand(rng1, Float32, 16, 16, 16, 1, 1)
         img2 = rand(rng2, Float32, 16, 16, 16, 1, 1)
 
-        loss = ncc_loss(img1, img2; kernel_size=5)
+        loss = ncc_loss(img1, img2; kernel_size = 5)
 
         @test isfinite(_get_scalar(loss))
         # Random images should have lower correlation than identical
@@ -340,14 +352,18 @@ end
             pred_mtl = MtlArray(pred_cpu)
             target_mtl = MtlArray(target_cpu)
 
-            loss_mtl = ncc_loss(pred_mtl, target_mtl; kernel_size=5)
+            loss_mtl = ncc_loss(pred_mtl, target_mtl; kernel_size = 5)
 
             @test loss_mtl isa MtlArray{Float32, 1}
             @test length(loss_mtl) == 1
 
             # Compare GPU vs CPU result
-            loss_cpu = ncc_loss(pred_cpu, target_cpu; kernel_size=5)
-            @test isapprox(_get_scalar(Array(loss_mtl)), _get_scalar(loss_cpu), rtol=1e-4)
+            loss_cpu = ncc_loss(pred_cpu, target_cpu; kernel_size = 5)
+            @test isapprox(
+                _get_scalar(Array(loss_mtl)),
+                _get_scalar(loss_cpu),
+                rtol = 1.0e-4,
+            )
         end
     end
 
@@ -357,7 +373,7 @@ end
         target = rand(rng, Float32, 16, 16, 16, 1, 1)
 
         for ks in [3, 5, 7]
-            loss = ncc_loss(pred, target; kernel_size=ks)
+            loss = ncc_loss(pred, target; kernel_size = ks)
             @test isfinite(_get_scalar(loss))
         end
     end
@@ -375,7 +391,7 @@ end
             Both(ncc_loss, nothing),
             Both(pred, pred_fdata),
             Both(target, target_fdata);
-            kernel_size=3
+            kernel_size = 3,
         )
 
         fill!(output_codual.dx, 1.0f0)
@@ -386,12 +402,12 @@ end
         @test _get_scalar(abs.(pred_fdata)) > 0
 
         # Finite difference check (use larger epsilon for numerical stability)
-        f_pred = x -> ncc_loss(x, target; kernel_size=3)
-        grad_fd = finite_diff_grad(f_pred, pred, Float32(1e-3))
+        f_pred = x -> ncc_loss(x, target; kernel_size = 3)
+        grad_fd = finite_diff_grad(f_pred, pred, Float32(1.0e-3))
 
         # NCC gradient is complex with local windows - allow larger tolerance
         # The gradient computation involves many intermediate calculations
-        @test isapprox(pred_fdata, grad_fd, rtol=0.5, atol=1e-2)
+        @test isapprox(pred_fdata, grad_fd, rtol = 0.5, atol = 1.0e-2)
     end
 
     if METAL_AVAILABLE
@@ -406,7 +422,7 @@ end
                 Both(ncc_loss, nothing),
                 Both(pred_mtl, pred_fdata),
                 Both(target_mtl, target_fdata);
-                kernel_size=3
+                kernel_size = 3,
             )
 
             @test output_codual.x isa MtlArray
@@ -450,14 +466,14 @@ end
         # Convert to Julia convention: (N, C, D, H, W) -> (X, Y, Z, C, N) = (W, H, D, C, N)
         x1_np = pyconvert(Array{Float32}, x1_pt.numpy())
         x2_np = pyconvert(Array{Float32}, x2_pt.numpy())
-        x1_jl = permutedims(x1_np, (5, 4, 3, 2, 1))  # (W, H, D, C, N) = (X, Y, Z, C, N)
+        x1_jl = permutedims(x1_np, (5, 4, 3, 2, 1)) # (W, H, D, C, N) = (X, Y, Z, C, N)
         x2_jl = permutedims(x2_np, (5, 4, 3, 2, 1))
 
         # Compute Julia dice_score
         dice_jl = dice_score(x1_jl, x2_jl)
         dice_jl_val = _get_scalar(dice_jl)
 
-        @test isapprox(dice_jl_val, dice_pt_val, rtol=1e-5)
+        @test isapprox(dice_jl_val, dice_pt_val, rtol = 1.0e-5)
     end
 
     @testset "dice_score parity 2D" begin
@@ -481,7 +497,7 @@ end
         dice_jl = dice_score(x1_jl, x2_jl)
         dice_jl_val = _get_scalar(dice_jl)
 
-        @test isapprox(dice_jl_val, dice_pt_val, rtol=1e-5)
+        @test isapprox(dice_jl_val, dice_pt_val, rtol = 1.0e-5)
     end
 
     @testset "dice_loss parity 3D" begin
@@ -503,7 +519,7 @@ end
         loss_jl = dice_loss(x1_jl, x2_jl)
         loss_jl_val = _get_scalar(loss_jl)
 
-        @test isapprox(loss_jl_val, loss_pt_val, rtol=1e-5)
+        @test isapprox(loss_jl_val, loss_pt_val, rtol = 1.0e-5)
     end
 
     @testset "dice_score identical masks" begin
@@ -523,10 +539,10 @@ end
         dice_jl = dice_score(x_jl, x_jl)
         dice_jl_val = _get_scalar(dice_jl)
 
-        @test isapprox(dice_jl_val, dice_pt_val, rtol=1e-5)
+        @test isapprox(dice_jl_val, dice_pt_val, rtol = 1.0e-5)
         # dice(x, x) = sum(x²)/sum(x) ≠ 1 for non-binary inputs (only = 1 for binary masks)
         # Both implementations agree, so just verify they match
-        @test dice_jl_val < 1.0f0  # expected for random non-binary inputs
+        @test dice_jl_val < 1.0f0 # expected for random non-binary inputs
     end
 
     @testset "NCC parity" begin
@@ -540,7 +556,7 @@ end
         pred_pt = torch.rand(N, C, D, H, W)
         targ_pt = torch.rand(N, C, D, H, W)
 
-        ncc_module = torchreg_metrics.NCC(kernel_size=kernel_size)
+        ncc_module = torchreg_metrics.NCC(kernel_size = kernel_size)
         loss_pt = ncc_module(pred_pt, targ_pt)
         loss_pt_val = pyconvert(Float32, loss_pt.item())
 
@@ -549,17 +565,17 @@ end
         pred_jl = permutedims(pred_np, (5, 4, 3, 2, 1))
         targ_jl = permutedims(targ_np, (5, 4, 3, 2, 1))
 
-        loss_jl = ncc_loss(pred_jl, targ_jl; kernel_size=kernel_size)
+        loss_jl = ncc_loss(pred_jl, targ_jl; kernel_size = kernel_size)
         loss_jl_val = _get_scalar(loss_jl)
 
         # NCC implementations can differ in boundary handling
         # Check that both are negative (as expected for correlation-based loss)
         # and have similar magnitude
-        @test loss_pt_val < 0  # torchreg NCC returns negative
-        @test loss_jl_val < 0  # our NCC returns negative
+        @test loss_pt_val < 0 # torchreg NCC returns negative
+        @test loss_jl_val < 0 # our NCC returns negative
 
         # Allow tolerance for minor boundary handling differences
-        @test isapprox(loss_jl_val, loss_pt_val, rtol=0.5)
+        @test isapprox(loss_jl_val, loss_pt_val, rtol = 0.5)
     end
 
     @testset "NCC identical images" begin
@@ -570,14 +586,14 @@ end
 
         img_pt = torch.rand(N, C, D, H, W)
 
-        ncc_module = torchreg_metrics.NCC(kernel_size=kernel_size)
+        ncc_module = torchreg_metrics.NCC(kernel_size = kernel_size)
         loss_pt = ncc_module(img_pt, img_pt)
         loss_pt_val = pyconvert(Float32, loss_pt.item())
 
         img_np = pyconvert(Array{Float32}, img_pt.numpy())
         img_jl = permutedims(img_np, (5, 4, 3, 2, 1))
 
-        loss_jl = ncc_loss(img_jl, img_jl; kernel_size=kernel_size)
+        loss_jl = ncc_loss(img_jl, img_jl; kernel_size = kernel_size)
         loss_jl_val = _get_scalar(loss_jl)
 
         # Identical images should have high correlation, so NCC loss should be strongly negative

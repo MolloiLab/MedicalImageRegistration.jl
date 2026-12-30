@@ -13,15 +13,15 @@ include("test_helpers.jl")
 # Helper: Extract scalar from 1-element array
 # ============================================================================
 
-function _get_scalar(arr::AbstractArray{T}) where T
-    return AK.reduce(+, arr; init=zero(T))
+function _get_scalar(arr::AbstractArray{T}) where {T}
+    return AK.reduce(+, arr; init = zero(T))
 end
 
 # ============================================================================
 # Helper: Finite Difference Gradient Check
 # ============================================================================
 
-function finite_diff_grad(f, x::AbstractArray{T}, eps::T=T(1e-4)) where T
+function finite_diff_grad(f, x::AbstractArray{T}, eps::T = T(1.0e-4)) where {T}
     grad = similar(x, size(x))
     x_cpu = Array(x)
     for i in eachindex(x_cpu)
@@ -43,14 +43,14 @@ end
         rng = StableRNG(42)
         # Create image with distinct regions (similar to CT: different tissues)
         img = zeros(Float32, 16, 16, 16, 1, 1)
-        img[1:8, :, :, :, :] .= -500.0f0   # Air-like
-        img[9:16, :, :, :, :] .= 50.0f0    # Soft tissue-like
-        img[7:10, 7:10, 7:10, :, :] .= 1000.0f0  # Bone-like
+        img[1:8, :, :, :, :] .= -500.0f0        # Air-like
+        img[9:16, :, :, :, :] .= 50.0f0         # Soft tissue-like
+        img[7:10, 7:10, 7:10, :, :] .= 1000.0f0 # Bone-like
 
         # MI of image with itself should be high (loss should be very negative)
         loss = mi_loss(img, img)
         @test isfinite(_get_scalar(loss))
-        @test _get_scalar(loss) < 0  # Negative because we return -MI
+        @test _get_scalar(loss) < 0 # Negative because we return -MI
     end
 
     @testset "CPU basic test - random images have lower MI" begin
@@ -64,7 +64,7 @@ end
 
         # Random images should have less MI than identical
         loss_identical = mi_loss(img1, img1)
-        @test _get_scalar(loss) > _get_scalar(loss_identical)  # Less negative = lower MI
+        @test _get_scalar(loss) > _get_scalar(loss_identical) # Less negative = lower MI
     end
 
     @testset "CPU test - shifted copy has high MI" begin
@@ -73,7 +73,7 @@ end
         img1 = rand(rng, Float32, 16, 16, 16, 1, 1) .* 500.0f0
 
         # Create a shifted copy (like contrast agent changes)
-        img2 = img1 .+ 200.0f0  # Uniform shift
+        img2 = img1 .+ 200.0f0 # Uniform shift
 
         loss = mi_loss(img1, img2)
         @test isfinite(_get_scalar(loss))
@@ -81,7 +81,7 @@ end
         # Shifted copy should still have relatively high MI
         # (intensities perfectly correlated, just offset)
         loss_random = mi_loss(img1, rand(StableRNG(789), Float32, size(img1)...) .* 500.0f0)
-        @test _get_scalar(loss) < _get_scalar(loss_random)  # More negative = higher MI
+        @test _get_scalar(loss) < _get_scalar(loss_random) # More negative = higher MI
     end
 
     @testset "CPU test - scaled copy has high MI" begin
@@ -113,8 +113,8 @@ end
         contrast .= -100.0f0
 
         # Heart region
-        non_contrast[5:15, 5:15, 5:15, :, :] .= 40.0f0   # Blood non-contrast
-        contrast[5:15, 5:15, 5:15, :, :] .= 300.0f0       # Blood with contrast
+        non_contrast[5:15, 5:15, 5:15, :, :] .= 40.0f0 # Blood non-contrast
+        contrast[5:15, 5:15, 5:15, :, :] .= 300.0f0    # Blood with contrast
 
         # Myocardium ring
         non_contrast[7:13, 7:13, 7:13, :, :] .= 50.0f0
@@ -130,7 +130,7 @@ end
 
         # MSE would be huge due to 260 HU difference in blood
         # But MI should find the correspondence
-        @test _get_scalar(loss) < 0  # Negative MI loss
+        @test _get_scalar(loss) < 0 # Negative MI loss
     end
 
     if METAL_AVAILABLE
@@ -149,7 +149,11 @@ end
 
             # Compare GPU vs CPU result
             loss_cpu = mi_loss(moving_cpu, static_cpu)
-            @test isapprox(_get_scalar(Array(loss_mtl)), _get_scalar(loss_cpu), rtol=1e-3)
+            @test isapprox(
+                _get_scalar(Array(loss_mtl)),
+                _get_scalar(loss_cpu),
+                rtol = 1.0e-3,
+            )
         end
 
         @testset "Metal GPU test - different bin counts" begin
@@ -158,7 +162,7 @@ end
             static_mtl = MtlArray(rand(rng, Float32, 12, 12, 12, 1, 1) .* 500.0f0)
 
             for num_bins in [32, 64, 128]
-                loss = mi_loss(moving_mtl, static_mtl; num_bins=num_bins)
+                loss = mi_loss(moving_mtl, static_mtl; num_bins = num_bins)
                 @test loss isa MtlArray
                 @test isfinite(_get_scalar(Array(loss)))
             end
@@ -182,8 +186,8 @@ end
             Both(mi_loss, nothing),
             moving_codual,
             static_codual;
-            num_bins=16,
-            sigma=1.5f0
+            num_bins = 16,
+            sigma = 1.5f0,
         )
 
         # Set upstream gradient
@@ -197,12 +201,12 @@ end
         @test _get_scalar(abs.(moving_fdata)) > 0
 
         # Finite difference check
-        f_moving = x -> mi_loss(x, static; num_bins=16, sigma=1.5f0)
-        grad_fd = finite_diff_grad(f_moving, moving, Float32(1e-3))
+        f_moving = x -> mi_loss(x, static; num_bins = 16, sigma = 1.5f0)
+        grad_fd = finite_diff_grad(f_moving, moving, Float32(1.0e-3))
 
         # MI gradients can be noisy - use generous tolerance
         # The key thing is that the gradient direction is approximately correct
-        @test isapprox(moving_fdata, grad_fd, rtol=0.5, atol=5e-2)
+        @test isapprox(moving_fdata, grad_fd, rtol = 0.5, atol = 5.0e-2)
     end
 
     if METAL_AVAILABLE
@@ -217,8 +221,8 @@ end
                 Both(mi_loss, nothing),
                 Both(moving_mtl, moving_fdata),
                 Both(static_mtl, static_fdata);
-                num_bins=32,
-                sigma=1.0f0
+                num_bins = 32,
+                sigma = 1.0f0,
             )
 
             @test output_codual.x isa MtlArray
@@ -260,7 +264,7 @@ end
 
         # Random images should have less NMI than identical
         loss_identical = nmi_loss(img1, img1)
-        @test _get_scalar(loss) > _get_scalar(loss_identical)  # Less negative = lower NMI
+        @test _get_scalar(loss) > _get_scalar(loss_identical) # Less negative = lower NMI
     end
 
     @testset "NMI range check" begin
@@ -269,11 +273,11 @@ end
         img2 = rand(rng, Float32, 12, 12, 12, 1, 1) .* 500.0f0
 
         loss = nmi_loss(img1, img2)
-        nmi_val = -_get_scalar(loss)  # NMI = -loss
+        nmi_val = -_get_scalar(loss) # NMI = -loss
 
         # NMI should be in [0, 1] for well-behaved cases
         # (can exceed 1 in edge cases but shouldn't be negative)
-        @test nmi_val >= -0.1f0  # Allow small numerical error
+        @test nmi_val >= -0.1f0 # Allow small numerical error
     end
 
     if METAL_AVAILABLE
@@ -291,7 +295,11 @@ end
 
             # Compare GPU vs CPU
             loss_cpu = nmi_loss(moving_cpu, static_cpu)
-            @test isapprox(_get_scalar(Array(loss_mtl)), _get_scalar(loss_cpu), rtol=1e-3)
+            @test isapprox(
+                _get_scalar(Array(loss_mtl)),
+                _get_scalar(loss_cpu),
+                rtol = 1.0e-3,
+            )
         end
     end
 
@@ -307,8 +315,8 @@ end
             Both(nmi_loss, nothing),
             Both(moving, moving_fdata),
             Both(static, static_fdata);
-            num_bins=16,
-            sigma=1.5f0
+            num_bins = 16,
+            sigma = 1.5f0,
         )
 
         fill!(output_codual.dx, 1.0f0)
@@ -318,10 +326,10 @@ end
         @test _get_scalar(abs.(moving_fdata)) > 0
 
         # Finite difference check
-        f_moving = x -> nmi_loss(x, static; num_bins=16, sigma=1.5f0)
-        grad_fd = finite_diff_grad(f_moving, moving, Float32(1e-3))
+        f_moving = x -> nmi_loss(x, static; num_bins = 16, sigma = 1.5f0)
+        grad_fd = finite_diff_grad(f_moving, moving, Float32(1.0e-3))
 
-        @test isapprox(moving_fdata, grad_fd, rtol=0.5, atol=5e-2)
+        @test isapprox(moving_fdata, grad_fd, rtol = 0.5, atol = 5.0e-2)
     end
 
     if METAL_AVAILABLE
@@ -336,8 +344,8 @@ end
                 Both(nmi_loss, nothing),
                 Both(moving_mtl, moving_fdata),
                 Both(static_mtl, static_fdata);
-                num_bins=32,
-                sigma=1.0f0
+                num_bins = 32,
+                sigma = 1.0f0,
             )
 
             @test output_codual.x isa MtlArray
@@ -366,12 +374,12 @@ end
 
         # Aligned moving (same structure, different intensities - like contrast)
         moving_aligned = zeros(Float32, 20, 20, 20, 1, 1)
-        moving_aligned[5:15, 5:15, 5:15, :, :] .= 300.0f0  # Different value
+        moving_aligned[5:15, 5:15, 5:15, :, :] .= 300.0f0 # Different value
         moving_aligned[8:12, 8:12, 8:12, :, :] .= 500.0f0
 
         # Misaligned moving (shifted)
         moving_misaligned = zeros(Float32, 20, 20, 20, 1, 1)
-        moving_misaligned[7:17, 7:17, 7:17, :, :] .= 300.0f0  # Shifted
+        moving_misaligned[7:17, 7:17, 7:17, :, :] .= 300.0f0 # Shifted
         moving_misaligned[10:14, 10:14, 10:14, :, :] .= 500.0f0
 
         loss_aligned = mi_loss(moving_aligned, static)
@@ -393,8 +401,8 @@ end
         contrast .= 0.0f0
 
         # Vessel region (blood)
-        non_contrast[6:10, 6:10, 6:10, :, :] .= 40.0f0   # Non-contrast blood
-        contrast[6:10, 6:10, 6:10, :, :] .= 300.0f0       # Contrast-enhanced blood
+        non_contrast[6:10, 6:10, 6:10, :, :] .= 40.0f0 # Non-contrast blood
+        contrast[6:10, 6:10, 6:10, :, :] .= 300.0f0    # Contrast-enhanced blood
 
         # MSE would be huge due to (300-40)^2 = 67600 per voxel
         mse = mse_loss(contrast, non_contrast)
@@ -402,8 +410,8 @@ end
         # MI should still work because correspondence exists
         mi = mi_loss(contrast, non_contrast)
 
-        @test _get_scalar(mse) > 1000.0f0  # MSE is large
-        @test _get_scalar(mi) < 0  # MI is negative (indicates correlation exists)
+        @test _get_scalar(mse) > 1000.0f0 # MSE is large
+        @test _get_scalar(mi) < 0         # MI is negative (indicates correlation exists)
 
         # Compare to completely unrelated images
         rng = StableRNG(444)
@@ -427,7 +435,7 @@ end
 
         # Test different sigma values
         for sigma in [0.5f0, 1.0f0, 2.0f0]
-            loss = mi_loss(img1, img2; sigma=sigma)
+            loss = mi_loss(img1, img2; sigma = sigma)
             @test isfinite(_get_scalar(loss))
         end
     end
@@ -438,7 +446,7 @@ end
         img2 = rand(rng, Float32, 16, 16, 16, 1, 1) .* 500.0f0
 
         for num_bins in [16, 32, 64, 128]
-            loss = mi_loss(img1, img2; num_bins=num_bins)
+            loss = mi_loss(img1, img2; num_bins = num_bins)
             @test isfinite(_get_scalar(loss))
         end
     end
@@ -449,7 +457,7 @@ end
         img2 = rand(rng, Float32, 12, 12, 12, 1, 1) .* 500.0f0 .- 250.0f0
 
         # Provide explicit range
-        loss = mi_loss(img1, img2; intensity_range=(-500.0f0, 500.0f0))
+        loss = mi_loss(img1, img2; intensity_range = (-500.0f0, 500.0f0))
         @test isfinite(_get_scalar(loss))
 
         # Should give similar result to auto-range

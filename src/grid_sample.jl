@@ -27,7 +27,7 @@ struct BorderPadding <: AbstractPaddingMode end
 
 # Interpolation mode types for GPU-compatible dispatch
 abstract type AbstractInterpolationMode end
-struct BilinearInterpolation <: AbstractInterpolationMode end  # Also trilinear for 3D
+struct BilinearInterpolation <: AbstractInterpolationMode end # Also trilinear for 3D
 struct NearestInterpolation <: AbstractInterpolationMode end
 
 """
@@ -56,24 +56,24 @@ or nearest-neighbor interpolation.
 - Sampled output of shape (X_out, Y_out, C, N) for 2D or (X_out, Y_out, Z_out, C, N) for 3D
 """
 function grid_sample(
-    input::AbstractArray{T,4},
-    grid::AbstractArray{T,4};
-    padding_mode::Symbol=:zeros,
-    align_corners::Bool=true,
-    interpolation::Symbol=:bilinear
-) where T
+    input::AbstractArray{T, 4},
+    grid::AbstractArray{T, 4};
+    padding_mode::Symbol = :zeros,
+    align_corners::Bool = true,
+    interpolation::Symbol = :bilinear,
+) where {T}
     pm = padding_mode === :zeros ? ZerosPadding() : BorderPadding()
     im = interpolation === :nearest ? NearestInterpolation() : BilinearInterpolation()
     return _grid_sample_2d(input, grid, pm, Val(align_corners), im)
 end
 
 function grid_sample(
-    input::AbstractArray{T,5},
-    grid::AbstractArray{T,5};
-    padding_mode::Symbol=:zeros,
-    align_corners::Bool=true,
-    interpolation::Symbol=:bilinear
-) where T
+    input::AbstractArray{T, 5},
+    grid::AbstractArray{T, 5};
+    padding_mode::Symbol = :zeros,
+    align_corners::Bool = true,
+    interpolation::Symbol = :bilinear,
+) where {T}
     pm = padding_mode === :zeros ? ZerosPadding() : BorderPadding()
     im = interpolation === :nearest ? NearestInterpolation() : BilinearInterpolation()
     return _grid_sample_3d(input, grid, pm, Val(align_corners), im)
@@ -84,12 +84,12 @@ end
 # ============================================================================
 
 function _grid_sample_2d(
-    input::AbstractArray{T,4},
-    grid::AbstractArray{T,4},
+    input::AbstractArray{T, 4},
+    grid::AbstractArray{T, 4},
     ::PM,
     ::Val{AC},
-    ::BilinearInterpolation
-) where {T, PM<:AbstractPaddingMode, AC}
+    ::BilinearInterpolation,
+) where {T, PM <: AbstractPaddingMode, AC}
     X_in, Y_in, C, N = size(input)
     coord_dim, X_out, Y_out, N_grid = size(grid)
 
@@ -110,7 +110,16 @@ function _grid_sample_2d(
         x_pix, y_pix = _unnormalize_2d(x_norm, y_norm, X_in, Y_in, AC)
 
         # Bilinear interpolation
-        @inbounds output[idx] = _bilinear_sample(input, x_pix, y_pix, c, n, X_in, Y_in, PM())
+        @inbounds output[idx] = _bilinear_sample(
+            input,
+            x_pix,
+            y_pix,
+            c,
+            n,
+            X_in,
+            Y_in,
+            PM(),
+        )
     end
 
     return output
@@ -118,12 +127,12 @@ end
 
 # 2D Nearest-Neighbor Grid Sample
 function _grid_sample_2d(
-    input::AbstractArray{T,4},
-    grid::AbstractArray{T,4},
+    input::AbstractArray{T, 4},
+    grid::AbstractArray{T, 4},
     ::PM,
     ::Val{AC},
-    ::NearestInterpolation
-) where {T, PM<:AbstractPaddingMode, AC}
+    ::NearestInterpolation,
+) where {T, PM <: AbstractPaddingMode, AC}
     X_in, Y_in, C, N = size(input)
     coord_dim, X_out, Y_out, N_grid = size(grid)
 
@@ -144,7 +153,16 @@ function _grid_sample_2d(
         x_pix, y_pix = _unnormalize_2d(x_norm, y_norm, X_in, Y_in, AC)
 
         # Nearest-neighbor interpolation - round to nearest integer
-        @inbounds output[idx] = _nearest_sample_2d(input, x_pix, y_pix, c, n, X_in, Y_in, PM())
+        @inbounds output[idx] = _nearest_sample_2d(
+            input,
+            x_pix,
+            y_pix,
+            c,
+            n,
+            X_in,
+            Y_in,
+            PM(),
+        )
     end
 
     return output
@@ -155,12 +173,12 @@ end
 # ============================================================================
 
 function _grid_sample_3d(
-    input::AbstractArray{T,5},
-    grid::AbstractArray{T,5},
+    input::AbstractArray{T, 5},
+    grid::AbstractArray{T, 5},
     ::PM,
     ::Val{AC},
-    ::BilinearInterpolation
-) where {T, PM<:AbstractPaddingMode, AC}
+    ::BilinearInterpolation,
+) where {T, PM <: AbstractPaddingMode, AC}
     X_in, Y_in, Z_in, C, N = size(input)
     coord_dim, X_out, Y_out, Z_out, N_grid = size(grid)
 
@@ -182,7 +200,18 @@ function _grid_sample_3d(
         x_pix, y_pix, z_pix = _unnormalize_3d(x_norm, y_norm, z_norm, X_in, Y_in, Z_in, AC)
 
         # Trilinear interpolation
-        @inbounds output[idx] = _trilinear_sample(input, x_pix, y_pix, z_pix, c, n, X_in, Y_in, Z_in, PM())
+        @inbounds output[idx] = _trilinear_sample(
+            input,
+            x_pix,
+            y_pix,
+            z_pix,
+            c,
+            n,
+            X_in,
+            Y_in,
+            Z_in,
+            PM(),
+        )
     end
 
     return output
@@ -190,12 +219,12 @@ end
 
 # 3D Nearest-Neighbor Grid Sample
 function _grid_sample_3d(
-    input::AbstractArray{T,5},
-    grid::AbstractArray{T,5},
+    input::AbstractArray{T, 5},
+    grid::AbstractArray{T, 5},
     ::PM,
     ::Val{AC},
-    ::NearestInterpolation
-) where {T, PM<:AbstractPaddingMode, AC}
+    ::NearestInterpolation,
+) where {T, PM <: AbstractPaddingMode, AC}
     X_in, Y_in, Z_in, C, N = size(input)
     coord_dim, X_out, Y_out, Z_out, N_grid = size(grid)
 
@@ -217,7 +246,18 @@ function _grid_sample_3d(
         x_pix, y_pix, z_pix = _unnormalize_3d(x_norm, y_norm, z_norm, X_in, Y_in, Z_in, AC)
 
         # Nearest-neighbor interpolation
-        @inbounds output[idx] = _nearest_sample_3d(input, x_pix, y_pix, z_pix, c, n, X_in, Y_in, Z_in, PM())
+        @inbounds output[idx] = _nearest_sample_3d(
+            input,
+            x_pix,
+            y_pix,
+            z_pix,
+            c,
+            n,
+            X_in,
+            Y_in,
+            Z_in,
+            PM(),
+        )
     end
 
     return output
@@ -255,7 +295,13 @@ end
 # Coordinate Unnormalization
 # ============================================================================
 
-@inline function _unnormalize_2d(x_norm::T, y_norm::T, X::Int, Y::Int, align_corners::Bool) where T
+@inline function _unnormalize_2d(
+    x_norm::T,
+    y_norm::T,
+    X::Int,
+    Y::Int,
+    align_corners::Bool,
+) where {T}
     # Convert normalized [-1, 1] coordinates to 1-indexed pixel coordinates
     # align_corners=true: -1 maps to index 1, +1 maps to index X (pixel centers at corners)
     # align_corners=false: -1 maps to index 0.5, +1 maps to index X+0.5 (pixel edges at corners)
@@ -269,7 +315,15 @@ end
     return x_pix, y_pix
 end
 
-@inline function _unnormalize_3d(x_norm::T, y_norm::T, z_norm::T, X::Int, Y::Int, Z::Int, align_corners::Bool) where T
+@inline function _unnormalize_3d(
+    x_norm::T,
+    y_norm::T,
+    z_norm::T,
+    X::Int,
+    Y::Int,
+    Z::Int,
+    align_corners::Bool,
+) where {T}
     # Convert normalized [-1, 1] coordinates to 1-indexed pixel coordinates
     if align_corners
         x_pix = (x_norm + one(T)) / 2 * T(X - 1) + one(T)
@@ -288,12 +342,15 @@ end
 # ============================================================================
 
 @inline function _bilinear_sample(
-    input::AbstractArray{T,4},
-    x::T, y::T,
-    c::Int, n::Int,
-    X::Int, Y::Int,
-    pm::PM
-) where {T, PM<:AbstractPaddingMode}
+    input::AbstractArray{T, 4},
+    x::T,
+    y::T,
+    c::Int,
+    n::Int,
+    X::Int,
+    Y::Int,
+    pm::PM,
+) where {T, PM <: AbstractPaddingMode}
     # Floor to get integer indices (convert to Int carefully)
     x0 = unsafe_trunc(Int, floor(x))
     y0 = unsafe_trunc(Int, floor(y))
@@ -317,11 +374,15 @@ end
 end
 
 @inline function _sample_pixel_2d(
-    input::AbstractArray{T,4},
-    i::Int, j::Int, c::Int, n::Int,
-    X::Int, Y::Int,
-    ::ZerosPadding
-) where T
+    input::AbstractArray{T, 4},
+    i::Int,
+    j::Int,
+    c::Int,
+    n::Int,
+    X::Int,
+    Y::Int,
+    ::ZerosPadding,
+) where {T}
     if i < 1 || i > X || j < 1 || j > Y
         return zero(T)
     else
@@ -330,11 +391,15 @@ end
 end
 
 @inline function _sample_pixel_2d(
-    input::AbstractArray{T,4},
-    i::Int, j::Int, c::Int, n::Int,
-    X::Int, Y::Int,
-    ::BorderPadding
-) where T
+    input::AbstractArray{T, 4},
+    i::Int,
+    j::Int,
+    c::Int,
+    n::Int,
+    X::Int,
+    Y::Int,
+    ::BorderPadding,
+) where {T}
     i_clamped = clamp(i, 1, X)
     j_clamped = clamp(j, 1, Y)
     return @inbounds input[i_clamped, j_clamped, c, n]
@@ -345,12 +410,15 @@ end
 # ============================================================================
 
 @inline function _nearest_sample_2d(
-    input::AbstractArray{T,4},
-    x::T, y::T,
-    c::Int, n::Int,
-    X::Int, Y::Int,
-    pm::PM
-) where {T, PM<:AbstractPaddingMode}
+    input::AbstractArray{T, 4},
+    x::T,
+    y::T,
+    c::Int,
+    n::Int,
+    X::Int,
+    Y::Int,
+    pm::PM,
+) where {T, PM <: AbstractPaddingMode}
     # Round to nearest integer index
     i_nearest = unsafe_trunc(Int, round(x))
     j_nearest = unsafe_trunc(Int, round(y))
@@ -364,12 +432,17 @@ end
 # ============================================================================
 
 @inline function _trilinear_sample(
-    input::AbstractArray{T,5},
-    x::T, y::T, z::T,
-    c::Int, n::Int,
-    X::Int, Y::Int, Z::Int,
-    pm::PM
-) where {T, PM<:AbstractPaddingMode}
+    input::AbstractArray{T, 5},
+    x::T,
+    y::T,
+    z::T,
+    c::Int,
+    n::Int,
+    X::Int,
+    Y::Int,
+    Z::Int,
+    pm::PM,
+) where {T, PM <: AbstractPaddingMode}
     x0 = unsafe_trunc(Int, floor(x))
     y0 = unsafe_trunc(Int, floor(y))
     z0 = unsafe_trunc(Int, floor(z))
@@ -393,18 +466,30 @@ end
     v011 = _sample_pixel_3d(input, x0, y1, z1, c, n, X, Y, Z, pm)
     v111 = _sample_pixel_3d(input, x1, y1, z1, c, n, X, Y, Z, pm)
 
-    return (wx0 * wy0 * wz0 * v000 + wx1 * wy0 * wz0 * v100 +
-            wx0 * wy1 * wz0 * v010 + wx1 * wy1 * wz0 * v110 +
-            wx0 * wy0 * wz1 * v001 + wx1 * wy0 * wz1 * v101 +
-            wx0 * wy1 * wz1 * v011 + wx1 * wy1 * wz1 * v111)
+    return (
+        wx0 * wy0 * wz0 * v000 +
+            wx1 * wy0 * wz0 * v100 +
+            wx0 * wy1 * wz0 * v010 +
+            wx1 * wy1 * wz0 * v110 +
+            wx0 * wy0 * wz1 * v001 +
+            wx1 * wy0 * wz1 * v101 +
+            wx0 * wy1 * wz1 * v011 +
+            wx1 * wy1 * wz1 * v111
+    )
 end
 
 @inline function _sample_pixel_3d(
-    input::AbstractArray{T,5},
-    i::Int, j::Int, k::Int, c::Int, n::Int,
-    X::Int, Y::Int, Z::Int,
-    ::ZerosPadding
-) where T
+    input::AbstractArray{T, 5},
+    i::Int,
+    j::Int,
+    k::Int,
+    c::Int,
+    n::Int,
+    X::Int,
+    Y::Int,
+    Z::Int,
+    ::ZerosPadding,
+) where {T}
     if i < 1 || i > X || j < 1 || j > Y || k < 1 || k > Z
         return zero(T)
     else
@@ -413,11 +498,17 @@ end
 end
 
 @inline function _sample_pixel_3d(
-    input::AbstractArray{T,5},
-    i::Int, j::Int, k::Int, c::Int, n::Int,
-    X::Int, Y::Int, Z::Int,
-    ::BorderPadding
-) where T
+    input::AbstractArray{T, 5},
+    i::Int,
+    j::Int,
+    k::Int,
+    c::Int,
+    n::Int,
+    X::Int,
+    Y::Int,
+    Z::Int,
+    ::BorderPadding,
+) where {T}
     i_clamped = clamp(i, 1, X)
     j_clamped = clamp(j, 1, Y)
     k_clamped = clamp(k, 1, Z)
@@ -429,12 +520,17 @@ end
 # ============================================================================
 
 @inline function _nearest_sample_3d(
-    input::AbstractArray{T,5},
-    x::T, y::T, z::T,
-    c::Int, n::Int,
-    X::Int, Y::Int, Z::Int,
-    pm::PM
-) where {T, PM<:AbstractPaddingMode}
+    input::AbstractArray{T, 5},
+    x::T,
+    y::T,
+    z::T,
+    c::Int,
+    n::Int,
+    X::Int,
+    Y::Int,
+    Z::Int,
+    pm::PM,
+) where {T, PM <: AbstractPaddingMode}
     # Round to nearest integer index
     i_nearest = unsafe_trunc(Int, round(x))
     j_nearest = unsafe_trunc(Int, round(y))
@@ -449,12 +545,12 @@ end
 # ============================================================================
 
 function _∇grid_sample_input_2d!(
-    d_input::AbstractArray{T,4},
-    d_output::AbstractArray{T,4},
-    grid::AbstractArray{T,4},
+    d_input::AbstractArray{T, 4},
+    d_output::AbstractArray{T, 4},
+    grid::AbstractArray{T, 4},
     ::PM,
-    ::Val{AC}
-) where {T, PM<:AbstractPaddingMode, AC}
+    ::Val{AC},
+) where {T, PM <: AbstractPaddingMode, AC}
     X_in, Y_in = size(d_input, 1), size(d_input, 2)
     _, X_out, Y_out, N = size(grid)
     C = size(d_output, 3)
@@ -495,12 +591,16 @@ function _∇grid_sample_input_2d!(
 end
 
 @inline function _scatter_grad_2d!(
-    d_input::AbstractArray{T,4},
+    d_input::AbstractArray{T, 4},
     grad::T,
-    i::Int, j::Int, c::Int, n::Int,
-    X::Int, Y::Int,
-    ::ZerosPadding
-) where T
+    i::Int,
+    j::Int,
+    c::Int,
+    n::Int,
+    X::Int,
+    Y::Int,
+    ::ZerosPadding,
+) where {T}
     if i >= 1 && i <= X && j >= 1 && j <= Y
         Atomix.@atomic d_input[i, j, c, n] += grad
     end
@@ -508,12 +608,16 @@ end
 end
 
 @inline function _scatter_grad_2d!(
-    d_input::AbstractArray{T,4},
+    d_input::AbstractArray{T, 4},
     grad::T,
-    i::Int, j::Int, c::Int, n::Int,
-    X::Int, Y::Int,
-    ::BorderPadding
-) where T
+    i::Int,
+    j::Int,
+    c::Int,
+    n::Int,
+    X::Int,
+    Y::Int,
+    ::BorderPadding,
+) where {T}
     i_clamped = clamp(i, 1, X)
     j_clamped = clamp(j, 1, Y)
     Atomix.@atomic d_input[i_clamped, j_clamped, c, n] += grad
@@ -521,13 +625,13 @@ end
 end
 
 function _∇grid_sample_grid_2d!(
-    d_grid::AbstractArray{T,4},
-    d_output::AbstractArray{T,4},
-    input::AbstractArray{T,4},
-    grid::AbstractArray{T,4},
+    d_grid::AbstractArray{T, 4},
+    d_output::AbstractArray{T, 4},
+    input::AbstractArray{T, 4},
+    grid::AbstractArray{T, 4},
     ::PM,
-    ::Val{AC}
-) where {T, PM<:AbstractPaddingMode, AC}
+    ::Val{AC},
+) where {T, PM <: AbstractPaddingMode, AC}
     X_in, Y_in, C, N = size(input)
     _, X_out, Y_out, _ = size(grid)
 
@@ -585,12 +689,12 @@ end
 # ============================================================================
 
 function _∇grid_sample_input_3d!(
-    d_input::AbstractArray{T,5},
-    d_output::AbstractArray{T,5},
-    grid::AbstractArray{T,5},
+    d_input::AbstractArray{T, 5},
+    d_output::AbstractArray{T, 5},
+    grid::AbstractArray{T, 5},
     ::PM,
-    ::Val{AC}
-) where {T, PM<:AbstractPaddingMode, AC}
+    ::Val{AC},
+) where {T, PM <: AbstractPaddingMode, AC}
     X_in, Y_in, Z_in = size(d_input, 1), size(d_input, 2), size(d_input, 3)
     _, X_out, Y_out, Z_out, N = size(grid)
     C = size(d_output, 4)
@@ -624,14 +728,110 @@ function _∇grid_sample_input_3d!(
         wz1 = z_pix - T(z0)
         wz0 = one(T) - wz1
 
-        _scatter_grad_3d!(d_input, d_out_val * wx0 * wy0 * wz0, x0, y0, z0, c, n, X_in, Y_in, Z_in, PM())
-        _scatter_grad_3d!(d_input, d_out_val * wx1 * wy0 * wz0, x1, y0, z0, c, n, X_in, Y_in, Z_in, PM())
-        _scatter_grad_3d!(d_input, d_out_val * wx0 * wy1 * wz0, x0, y1, z0, c, n, X_in, Y_in, Z_in, PM())
-        _scatter_grad_3d!(d_input, d_out_val * wx1 * wy1 * wz0, x1, y1, z0, c, n, X_in, Y_in, Z_in, PM())
-        _scatter_grad_3d!(d_input, d_out_val * wx0 * wy0 * wz1, x0, y0, z1, c, n, X_in, Y_in, Z_in, PM())
-        _scatter_grad_3d!(d_input, d_out_val * wx1 * wy0 * wz1, x1, y0, z1, c, n, X_in, Y_in, Z_in, PM())
-        _scatter_grad_3d!(d_input, d_out_val * wx0 * wy1 * wz1, x0, y1, z1, c, n, X_in, Y_in, Z_in, PM())
-        _scatter_grad_3d!(d_input, d_out_val * wx1 * wy1 * wz1, x1, y1, z1, c, n, X_in, Y_in, Z_in, PM())
+        _scatter_grad_3d!(
+            d_input,
+            d_out_val * wx0 * wy0 * wz0,
+            x0,
+            y0,
+            z0,
+            c,
+            n,
+            X_in,
+            Y_in,
+            Z_in,
+            PM(),
+        )
+        _scatter_grad_3d!(
+            d_input,
+            d_out_val * wx1 * wy0 * wz0,
+            x1,
+            y0,
+            z0,
+            c,
+            n,
+            X_in,
+            Y_in,
+            Z_in,
+            PM(),
+        )
+        _scatter_grad_3d!(
+            d_input,
+            d_out_val * wx0 * wy1 * wz0,
+            x0,
+            y1,
+            z0,
+            c,
+            n,
+            X_in,
+            Y_in,
+            Z_in,
+            PM(),
+        )
+        _scatter_grad_3d!(
+            d_input,
+            d_out_val * wx1 * wy1 * wz0,
+            x1,
+            y1,
+            z0,
+            c,
+            n,
+            X_in,
+            Y_in,
+            Z_in,
+            PM(),
+        )
+        _scatter_grad_3d!(
+            d_input,
+            d_out_val * wx0 * wy0 * wz1,
+            x0,
+            y0,
+            z1,
+            c,
+            n,
+            X_in,
+            Y_in,
+            Z_in,
+            PM(),
+        )
+        _scatter_grad_3d!(
+            d_input,
+            d_out_val * wx1 * wy0 * wz1,
+            x1,
+            y0,
+            z1,
+            c,
+            n,
+            X_in,
+            Y_in,
+            Z_in,
+            PM(),
+        )
+        _scatter_grad_3d!(
+            d_input,
+            d_out_val * wx0 * wy1 * wz1,
+            x0,
+            y1,
+            z1,
+            c,
+            n,
+            X_in,
+            Y_in,
+            Z_in,
+            PM(),
+        )
+        _scatter_grad_3d!(
+            d_input,
+            d_out_val * wx1 * wy1 * wz1,
+            x1,
+            y1,
+            z1,
+            c,
+            n,
+            X_in,
+            Y_in,
+            Z_in,
+            PM(),
+        )
 
         return nothing
     end
@@ -640,12 +840,18 @@ function _∇grid_sample_input_3d!(
 end
 
 @inline function _scatter_grad_3d!(
-    d_input::AbstractArray{T,5},
+    d_input::AbstractArray{T, 5},
     grad::T,
-    i::Int, j::Int, k::Int, c::Int, n::Int,
-    X::Int, Y::Int, Z::Int,
-    ::ZerosPadding
-) where T
+    i::Int,
+    j::Int,
+    k::Int,
+    c::Int,
+    n::Int,
+    X::Int,
+    Y::Int,
+    Z::Int,
+    ::ZerosPadding,
+) where {T}
     if i >= 1 && i <= X && j >= 1 && j <= Y && k >= 1 && k <= Z
         Atomix.@atomic d_input[i, j, k, c, n] += grad
     end
@@ -653,12 +859,18 @@ end
 end
 
 @inline function _scatter_grad_3d!(
-    d_input::AbstractArray{T,5},
+    d_input::AbstractArray{T, 5},
     grad::T,
-    i::Int, j::Int, k::Int, c::Int, n::Int,
-    X::Int, Y::Int, Z::Int,
-    ::BorderPadding
-) where T
+    i::Int,
+    j::Int,
+    k::Int,
+    c::Int,
+    n::Int,
+    X::Int,
+    Y::Int,
+    Z::Int,
+    ::BorderPadding,
+) where {T}
     i_clamped = clamp(i, 1, X)
     j_clamped = clamp(j, 1, Y)
     k_clamped = clamp(k, 1, Z)
@@ -667,13 +879,13 @@ end
 end
 
 function _∇grid_sample_grid_3d!(
-    d_grid::AbstractArray{T,5},
-    d_output::AbstractArray{T,5},
-    input::AbstractArray{T,5},
-    grid::AbstractArray{T,5},
+    d_grid::AbstractArray{T, 5},
+    d_output::AbstractArray{T, 5},
+    input::AbstractArray{T, 5},
+    grid::AbstractArray{T, 5},
     ::PM,
-    ::Val{AC}
-) where {T, PM<:AbstractPaddingMode, AC}
+    ::Val{AC},
+) where {T, PM <: AbstractPaddingMode, AC}
     X_in, Y_in, Z_in, C, N = size(input)
     _, X_out, Y_out, Z_out, _ = size(grid)
 
@@ -715,14 +927,20 @@ function _∇grid_sample_grid_3d!(
         v011 = _sample_pixel_3d(input, x0, y1, z1, c, n, X_in, Y_in, Z_in, PM())
         v111 = _sample_pixel_3d(input, x1, y1, z1, c, n, X_in, Y_in, Z_in, PM())
 
-        d_x_pix = (wz0 * (wy0 * (v100 - v000) + wy1 * (v110 - v010)) +
-                   wz1 * (wy0 * (v101 - v001) + wy1 * (v111 - v011)))
+        d_x_pix = (
+            wz0 * (wy0 * (v100 - v000) + wy1 * (v110 - v010)) +
+                wz1 * (wy0 * (v101 - v001) + wy1 * (v111 - v011))
+        )
 
-        d_y_pix = (wz0 * (wx0 * (v010 - v000) + wx1 * (v110 - v100)) +
-                   wz1 * (wx0 * (v011 - v001) + wx1 * (v111 - v101)))
+        d_y_pix = (
+            wz0 * (wx0 * (v010 - v000) + wx1 * (v110 - v100)) +
+                wz1 * (wx0 * (v011 - v001) + wx1 * (v111 - v101))
+        )
 
-        d_z_pix = (wy0 * (wx0 * (v001 - v000) + wx1 * (v101 - v100)) +
-                   wy1 * (wx0 * (v011 - v010) + wx1 * (v111 - v110)))
+        d_z_pix = (
+            wy0 * (wx0 * (v001 - v000) + wx1 * (v101 - v100)) +
+                wy1 * (wx0 * (v011 - v010) + wx1 * (v111 - v110))
+        )
 
         if AC
             d_x_norm = d_x_pix * T(X_in - 1) / 2

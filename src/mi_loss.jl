@@ -63,11 +63,12 @@ loss = mi_loss(moving, static)  # Returns negative MI
 function mi_loss(
     moving::AbstractArray{T},
     static::AbstractArray{T};
-    num_bins::Int=64,
-    sigma::Real=T(1),
-    intensity_range::Union{Nothing, Tuple{<:Real, <:Real}}=nothing
-) where T
-    @assert size(moving) == size(static) "Size mismatch: moving $(size(moving)) vs static $(size(static))"
+    num_bins::Int = 64,
+    sigma::Real = T(1),
+    intensity_range::Union{Nothing, Tuple{<:Real, <:Real}} = nothing,
+) where {T}
+    @assert size(moving) ==
+        size(static) "Size mismatch: moving $(size(moving)) vs static $(size(static))"
     @assert num_bins >= 4 "num_bins must be at least 4, got $num_bins"
     return _mi_loss_impl(moving, static, num_bins, T(sigma), intensity_range)
 end
@@ -98,11 +99,12 @@ loss = nmi_loss(moving, static)  # Returns negative NMI in range [-1, 0]
 function nmi_loss(
     moving::AbstractArray{T},
     static::AbstractArray{T};
-    num_bins::Int=64,
-    sigma::Real=T(1),
-    intensity_range::Union{Nothing, Tuple{<:Real, <:Real}}=nothing
-) where T
-    @assert size(moving) == size(static) "Size mismatch: moving $(size(moving)) vs static $(size(static))"
+    num_bins::Int = 64,
+    sigma::Real = T(1),
+    intensity_range::Union{Nothing, Tuple{<:Real, <:Real}} = nothing,
+) where {T}
+    @assert size(moving) ==
+        size(static) "Size mismatch: moving $(size(moving)) vs static $(size(static))"
     @assert num_bins >= 4 "num_bins must be at least 4, got $num_bins"
     return _nmi_loss_impl(moving, static, num_bins, T(sigma), intensity_range)
 end
@@ -112,9 +114,9 @@ end
 # ============================================================================
 
 # Compute min/max from array using GPU-compatible reduction
-function _get_minmax(arr::AbstractArray{T}) where T
-    min_val = AK.reduce(min, arr; init=typemax(T))
-    max_val = AK.reduce(max, arr; init=typemin(T))
+function _get_minmax(arr::AbstractArray{T}) where {T}
+    min_val = AK.reduce(min, arr; init = typemax(T))
+    max_val = AK.reduce(max, arr; init = typemin(T))
     return min_val, max_val
 end
 
@@ -128,7 +130,7 @@ end
 # This avoids dynamic loops in the GPU kernel
 
 # Linear kernel (triangular): max(0, 1 - |x|)
-@inline function _linear_kernel(x::T) where T
+@inline function _linear_kernel(x::T) where {T}
     abs_x = abs(x)
     return abs_x < one(T) ? one(T) - abs_x : zero(T)
 end
@@ -136,7 +138,7 @@ end
 # Compute soft bin index and weight for a value
 # Returns (bin_lo, bin_hi, weight_lo, weight_hi)
 # GPU-friendly: avoids floor(Int, ...) which causes memory allocation
-@inline function _soft_bin(val::T, min_val::T, bin_width::T, num_bins::Int) where T
+@inline function _soft_bin(val::T, min_val::T, bin_width::T, num_bins::Int) where {T}
     # Map to [0, num_bins] range
     normalized = (val - min_val) / bin_width
     # Clamp to valid range
@@ -169,12 +171,12 @@ end
 
 # Compute marginal histograms (1D)
 function _compute_marginal_histogram!(
-    hist::AbstractArray{T,1},
+    hist::AbstractArray{T, 1},
     img::AbstractArray{T},
     min_val::T,
     bin_width::T,
-    num_bins::Int
-) where T
+    num_bins::Int,
+) where {T}
     fill!(hist, zero(T))
 
     _each(img) do idx
@@ -192,21 +194,31 @@ end
 
 # Compute joint histogram (2D)
 function _compute_joint_histogram!(
-    joint_hist::AbstractArray{T,2},
+    joint_hist::AbstractArray{T, 2},
     moving::AbstractArray{T},
     static::AbstractArray{T},
     min_val::T,
     bin_width::T,
-    num_bins::Int
-) where T
+    num_bins::Int,
+) where {T}
     fill!(joint_hist, zero(T))
 
     _each(moving) do idx
         m_val = @inbounds moving[idx]
         s_val = @inbounds static[idx]
 
-        m_bin_lo, m_bin_hi, m_weight_lo, m_weight_hi = _soft_bin(m_val, min_val, bin_width, num_bins)
-        s_bin_lo, s_bin_hi, s_weight_lo, s_weight_hi = _soft_bin(s_val, min_val, bin_width, num_bins)
+        m_bin_lo, m_bin_hi, m_weight_lo, m_weight_hi = _soft_bin(
+            m_val,
+            min_val,
+            bin_width,
+            num_bins,
+        )
+        s_bin_lo, s_bin_hi, s_weight_lo, s_weight_hi = _soft_bin(
+            s_val,
+            min_val,
+            bin_width,
+            num_bins,
+        )
 
         # Contribute to up to 4 joint histogram bins
         Atomix.@atomic joint_hist[m_bin_lo, s_bin_lo] += m_weight_lo * s_weight_lo
@@ -232,7 +244,11 @@ end
 # ============================================================================
 
 # Apply 1D Gaussian smoothing to histogram using separable convolution
-function _smooth_histogram_1d!(out::AbstractArray{T,1}, hist::AbstractArray{T,1}, sigma::T) where T
+function _smooth_histogram_1d!(
+    out::AbstractArray{T, 1},
+    hist::AbstractArray{T, 1},
+    sigma::T,
+) where {T}
     if sigma < T(0.1)
         # No smoothing needed
         _each(out) do i
@@ -259,14 +275,18 @@ function _smooth_histogram_1d!(out::AbstractArray{T,1}, hist::AbstractArray{T,1}
             end
         end
 
-        @inbounds out[i] = sum_val / max(sum_weight, T(1e-10))
+        @inbounds out[i] = sum_val / max(sum_weight, T(1.0e-10))
     end
 
     return nothing
 end
 
 # Apply 2D Gaussian smoothing to joint histogram
-function _smooth_histogram_2d!(out::AbstractArray{T,2}, hist::AbstractArray{T,2}, sigma::T) where T
+function _smooth_histogram_2d!(
+    out::AbstractArray{T, 2},
+    hist::AbstractArray{T, 2},
+    sigma::T,
+) where {T}
     if sigma < T(0.1)
         _each(out) do idx
             @inbounds out[idx] = hist[idx]
@@ -304,7 +324,7 @@ function _smooth_histogram_2d!(out::AbstractArray{T,2}, hist::AbstractArray{T,2}
             end
         end
 
-        @inbounds out[idx] = sum_val / max(sum_weight, T(1e-10))
+        @inbounds out[idx] = sum_val / max(sum_weight, T(1.0e-10))
     end
 
     return nothing
@@ -315,7 +335,7 @@ end
 # ============================================================================
 
 # Compute entropy from histogram: H = -Σ p log p
-function _compute_entropy(hist::AbstractArray{T}, total::T, eps::T) where T
+function _compute_entropy(hist::AbstractArray{T}, total::T, eps::T) where {T}
     # Compute entropy element-wise
     entropy_arr = _new(hist)
 
@@ -342,8 +362,8 @@ function _mi_loss_impl(
     static::AbstractArray{T},
     num_bins::Int,
     sigma::T,
-    intensity_range::Union{Nothing, Tuple{<:Real, <:Real}}
-) where T
+    intensity_range::Union{Nothing, Tuple{<:Real, <:Real}},
+) where {T}
     # Determine intensity range
     if intensity_range === nothing
         m_min, m_max = _get_minmax(moving)
@@ -357,7 +377,7 @@ function _mi_loss_impl(
 
     # Avoid division by zero
     range_val = max_val - min_val
-    eps = T(1e-10)
+    eps = T(1.0e-10)
     if range_val < eps
         range_val = one(T)
     end
@@ -411,8 +431,8 @@ function _nmi_loss_impl(
     static::AbstractArray{T},
     num_bins::Int,
     sigma::T,
-    intensity_range::Union{Nothing, Tuple{<:Real, <:Real}}
-) where T
+    intensity_range::Union{Nothing, Tuple{<:Real, <:Real}},
+) where {T}
     # Determine intensity range
     if intensity_range === nothing
         m_min, m_max = _get_minmax(moving)
@@ -426,7 +446,7 @@ function _nmi_loss_impl(
 
     # Avoid division by zero
     range_val = max_val - min_val
-    eps = T(1e-10)
+    eps = T(1.0e-10)
     if range_val < eps
         range_val = one(T)
     end
@@ -498,12 +518,14 @@ end
 Entropy of the smoothed histogram, as the forward pass takes it, and its exact gradient with respect to the raw counts:
 back through the logarithm, the division by the total, and the smoothing (whose weights are normalized per output bin).
 """
-function _entropy_and_slope(hist::AbstractArray{T}, sigma::T) where T
-    eps = T(1e-10)
+function _entropy_and_slope(hist::AbstractArray{T}, sigma::T) where {T}
+    eps = T(1.0e-10)
     smooth = sigma > T(0.5)
     h = _new(hist)
     if smooth
-        ndims(hist) == 1 ? _smooth_histogram_1d!(h, hist, sigma) : _smooth_histogram_2d!(h, hist, sigma)
+        ndims(hist) == 1 ?
+            _smooth_histogram_1d!(h, hist, sigma) :
+            _smooth_histogram_2d!(h, hist, sigma)
     else
         copyto!(h, hist)
     end
@@ -547,12 +569,12 @@ function _∇mi_loss!(
     num_bins::Int,
     sigma::T,
     min_val::T,
-    bin_width::T
-) where T
+    bin_width::T,
+) where {T}
     # Extract upstream gradient
     d_output = _extract_scalar(d_output_arr)
 
-    eps = T(1e-10)
+    eps = T(1.0e-10)
 
     # Recompute histograms
     # Note: We avoid reassigning variables to prevent Core.Box issues with GPU closures
@@ -563,7 +585,14 @@ function _∇mi_loss!(
 
     _compute_marginal_histogram!(moving_hist_final, moving, min_val, bin_width, num_bins)
     _compute_marginal_histogram!(static_hist_final, static, min_val, bin_width, num_bins)
-    _compute_joint_histogram!(joint_hist_final, moving, static, min_val, bin_width, num_bins)
+    _compute_joint_histogram!(
+        joint_hist_final,
+        moving,
+        static,
+        min_val,
+        bin_width,
+        num_bins,
+    )
 
     # d(H)/d(count) for each histogram, through the smoothing the forward pass applies
     _, d_H_d_moving_hist = _entropy_and_slope(moving_hist_final, sigma)
@@ -575,7 +604,7 @@ function _∇mi_loss!(
     # Loss = -MI, so d(Loss)/d(pixel) = -d(MI)/d(pixel)
 
     # Scale by upstream gradient
-    scale = -d_output  # Negative because loss = -MI
+    scale = -d_output # Negative because loss = -MI
 
     # Inverse bin width for gradient
     inv_bin_width = one(T) / bin_width
@@ -586,8 +615,18 @@ function _∇mi_loss!(
         s_val = @inbounds static[idx]
 
         # Soft bin assignment
-        m_bin_lo, m_bin_hi, m_weight_lo, m_weight_hi = _soft_bin(m_val, min_val, bin_width, num_bins)
-        s_bin_lo, s_bin_hi, s_weight_lo, s_weight_hi = _soft_bin(s_val, min_val, bin_width, num_bins)
+        m_bin_lo, m_bin_hi, m_weight_lo, m_weight_hi = _soft_bin(
+            m_val,
+            min_val,
+            bin_width,
+            num_bins,
+        )
+        s_bin_lo, s_bin_hi, s_weight_lo, s_weight_hi = _soft_bin(
+            s_val,
+            min_val,
+            bin_width,
+            num_bins,
+        )
 
         # Gradient of soft bin weights w.r.t. value
         # weight_lo = 1 - frac, weight_hi = frac
@@ -618,27 +657,43 @@ function _∇mi_loss!(
         d_joint_s = zero(T)
 
         # d/d(m_val) for joint
-        d_joint_m += @inbounds d_H_d_joint_hist[m_bin_lo, s_bin_lo] * (-inv_bin_width) * s_weight_lo
+        d_joint_m += @inbounds d_H_d_joint_hist[m_bin_lo, s_bin_lo] *
+            (-inv_bin_width) *
+            s_weight_lo
         if m_bin_hi != m_bin_lo
-            d_joint_m += @inbounds d_H_d_joint_hist[m_bin_hi, s_bin_lo] * inv_bin_width * s_weight_lo
+            d_joint_m += @inbounds d_H_d_joint_hist[m_bin_hi, s_bin_lo] *
+                inv_bin_width *
+                s_weight_lo
         end
         if s_bin_hi != s_bin_lo
-            d_joint_m += @inbounds d_H_d_joint_hist[m_bin_lo, s_bin_hi] * (-inv_bin_width) * s_weight_hi
+            d_joint_m += @inbounds d_H_d_joint_hist[m_bin_lo, s_bin_hi] *
+                (-inv_bin_width) *
+                s_weight_hi
         end
         if m_bin_hi != m_bin_lo && s_bin_hi != s_bin_lo
-            d_joint_m += @inbounds d_H_d_joint_hist[m_bin_hi, s_bin_hi] * inv_bin_width * s_weight_hi
+            d_joint_m += @inbounds d_H_d_joint_hist[m_bin_hi, s_bin_hi] *
+                inv_bin_width *
+                s_weight_hi
         end
 
         # d/d(s_val) for joint
-        d_joint_s += @inbounds d_H_d_joint_hist[m_bin_lo, s_bin_lo] * m_weight_lo * (-inv_bin_width)
+        d_joint_s += @inbounds d_H_d_joint_hist[m_bin_lo, s_bin_lo] *
+            m_weight_lo *
+            (-inv_bin_width)
         if s_bin_hi != s_bin_lo
-            d_joint_s += @inbounds d_H_d_joint_hist[m_bin_lo, s_bin_hi] * m_weight_lo * inv_bin_width
+            d_joint_s += @inbounds d_H_d_joint_hist[m_bin_lo, s_bin_hi] *
+                m_weight_lo *
+                inv_bin_width
         end
         if m_bin_hi != m_bin_lo
-            d_joint_s += @inbounds d_H_d_joint_hist[m_bin_hi, s_bin_lo] * m_weight_hi * (-inv_bin_width)
+            d_joint_s += @inbounds d_H_d_joint_hist[m_bin_hi, s_bin_lo] *
+                m_weight_hi *
+                (-inv_bin_width)
         end
         if m_bin_hi != m_bin_lo && s_bin_hi != s_bin_lo
-            d_joint_s += @inbounds d_H_d_joint_hist[m_bin_hi, s_bin_hi] * m_weight_hi * inv_bin_width
+            d_joint_s += @inbounds d_H_d_joint_hist[m_bin_hi, s_bin_hi] *
+                m_weight_hi *
+                inv_bin_width
         end
 
         # Combine: d(MI)/d(moving) = d(H_moving)/d(moving) - d(H_joint)/d(moving)
@@ -663,12 +718,12 @@ function _∇nmi_loss!(
     num_bins::Int,
     sigma::T,
     min_val::T,
-    bin_width::T
-) where T
+    bin_width::T,
+) where {T}
     # Extract upstream gradient
     d_output = _extract_scalar(d_output_arr)
 
-    eps = T(1e-10)
+    eps = T(1.0e-10)
 
     # Recompute histograms (avoid variable reassignment for GPU compatibility)
     moving_hist_final = _new(moving, num_bins)
@@ -677,7 +732,14 @@ function _∇nmi_loss!(
 
     _compute_marginal_histogram!(moving_hist_final, moving, min_val, bin_width, num_bins)
     _compute_marginal_histogram!(static_hist_final, static, min_val, bin_width, num_bins)
-    _compute_joint_histogram!(joint_hist_final, moving, static, min_val, bin_width, num_bins)
+    _compute_joint_histogram!(
+        joint_hist_final,
+        moving,
+        static,
+        min_val,
+        bin_width,
+        num_bins,
+    )
 
     H_moving, slope_moving = _entropy_and_slope(moving_hist_final, sigma)
     H_static, slope_static = _entropy_and_slope(static_hist_final, sigma)
@@ -705,15 +767,25 @@ function _∇nmi_loss!(
     d_H_d_static_hist = d_nmi_d_Hs .* slope_static
     d_H_d_joint_hist = d_nmi_d_Hj .* slope_joint
 
-    scale = -d_output  # Negative because loss = -NMI
+    scale = -d_output # Negative because loss = -NMI
     inv_bin_width = one(T) / bin_width
 
     _each(d_moving) do idx
         m_val = @inbounds moving[idx]
         s_val = @inbounds static[idx]
 
-        m_bin_lo, m_bin_hi, m_weight_lo, m_weight_hi = _soft_bin(m_val, min_val, bin_width, num_bins)
-        s_bin_lo, s_bin_hi, s_weight_lo, s_weight_hi = _soft_bin(s_val, min_val, bin_width, num_bins)
+        m_bin_lo, m_bin_hi, m_weight_lo, m_weight_hi = _soft_bin(
+            m_val,
+            min_val,
+            bin_width,
+            num_bins,
+        )
+        s_bin_lo, s_bin_hi, s_weight_lo, s_weight_hi = _soft_bin(
+            s_val,
+            min_val,
+            bin_width,
+            num_bins,
+        )
 
         d_m = zero(T)
         d_s = zero(T)
@@ -734,26 +806,42 @@ function _∇nmi_loss!(
         d_joint_m = zero(T)
         d_joint_s = zero(T)
 
-        d_joint_m += @inbounds d_H_d_joint_hist[m_bin_lo, s_bin_lo] * (-inv_bin_width) * s_weight_lo
+        d_joint_m += @inbounds d_H_d_joint_hist[m_bin_lo, s_bin_lo] *
+            (-inv_bin_width) *
+            s_weight_lo
         if m_bin_hi != m_bin_lo
-            d_joint_m += @inbounds d_H_d_joint_hist[m_bin_hi, s_bin_lo] * inv_bin_width * s_weight_lo
+            d_joint_m += @inbounds d_H_d_joint_hist[m_bin_hi, s_bin_lo] *
+                inv_bin_width *
+                s_weight_lo
         end
         if s_bin_hi != s_bin_lo
-            d_joint_m += @inbounds d_H_d_joint_hist[m_bin_lo, s_bin_hi] * (-inv_bin_width) * s_weight_hi
+            d_joint_m += @inbounds d_H_d_joint_hist[m_bin_lo, s_bin_hi] *
+                (-inv_bin_width) *
+                s_weight_hi
         end
         if m_bin_hi != m_bin_lo && s_bin_hi != s_bin_lo
-            d_joint_m += @inbounds d_H_d_joint_hist[m_bin_hi, s_bin_hi] * inv_bin_width * s_weight_hi
+            d_joint_m += @inbounds d_H_d_joint_hist[m_bin_hi, s_bin_hi] *
+                inv_bin_width *
+                s_weight_hi
         end
 
-        d_joint_s += @inbounds d_H_d_joint_hist[m_bin_lo, s_bin_lo] * m_weight_lo * (-inv_bin_width)
+        d_joint_s += @inbounds d_H_d_joint_hist[m_bin_lo, s_bin_lo] *
+            m_weight_lo *
+            (-inv_bin_width)
         if s_bin_hi != s_bin_lo
-            d_joint_s += @inbounds d_H_d_joint_hist[m_bin_lo, s_bin_hi] * m_weight_lo * inv_bin_width
+            d_joint_s += @inbounds d_H_d_joint_hist[m_bin_lo, s_bin_hi] *
+                m_weight_lo *
+                inv_bin_width
         end
         if m_bin_hi != m_bin_lo
-            d_joint_s += @inbounds d_H_d_joint_hist[m_bin_hi, s_bin_lo] * m_weight_hi * (-inv_bin_width)
+            d_joint_s += @inbounds d_H_d_joint_hist[m_bin_hi, s_bin_lo] *
+                m_weight_hi *
+                (-inv_bin_width)
         end
         if m_bin_hi != m_bin_lo && s_bin_hi != s_bin_lo
-            d_joint_s += @inbounds d_H_d_joint_hist[m_bin_hi, s_bin_hi] * m_weight_hi * inv_bin_width
+            d_joint_s += @inbounds d_H_d_joint_hist[m_bin_hi, s_bin_hi] *
+                m_weight_hi *
+                inv_bin_width
         end
 
         d_m += d_joint_m

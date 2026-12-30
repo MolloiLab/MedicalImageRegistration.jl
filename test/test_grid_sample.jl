@@ -11,7 +11,12 @@ include("test_helpers.jl")
 # Helper: Create identity grid (samples at original positions)
 # ============================================================================
 
-function create_identity_grid_2d(X_out::Int, Y_out::Int, N::Int, ::Type{T}=Float32) where T
+function create_identity_grid_2d(
+    X_out::Int,
+    Y_out::Int,
+    N::Int,
+    ::Type{T} = Float32,
+) where {T}
     grid = Array{T}(undef, 2, X_out, Y_out, N)
     for n in 1:N
         for j in 1:Y_out
@@ -25,7 +30,13 @@ function create_identity_grid_2d(X_out::Int, Y_out::Int, N::Int, ::Type{T}=Float
     return grid
 end
 
-function create_identity_grid_3d(X_out::Int, Y_out::Int, Z_out::Int, N::Int, ::Type{T}=Float32) where T
+function create_identity_grid_3d(
+    X_out::Int,
+    Y_out::Int,
+    Z_out::Int,
+    N::Int,
+    ::Type{T} = Float32,
+) where {T}
     grid = Array{T}(undef, 3, X_out, Y_out, Z_out, N)
     for n in 1:N
         for k in 1:Z_out
@@ -56,7 +67,7 @@ end
 
         @test size(output) == (4, 4, 1, 1)
         # With identity grid and align_corners=true, output should match input
-        @test isapprox(output, input; rtol=1e-5)
+        @test isapprox(output, input; rtol = 1.0e-5)
     end
 
     if METAL_AVAILABLE
@@ -74,7 +85,7 @@ end
 
             # Compare GPU vs CPU result
             output_cpu = grid_sample(input_cpu, grid_cpu)
-            @test isapprox(Array(output_mtl), output_cpu; rtol=1e-5)
+            @test isapprox(Array(output_mtl), output_cpu; rtol = 1.0e-5)
         end
 
         @testset "Downsampling" begin
@@ -104,10 +115,10 @@ end
             input = MtlArray(rand(StableRNG(125), Float32, 8, 8, 1, 1))
             # Grid with some out-of-bounds coordinates
             grid_cpu = create_identity_grid_2d(8, 8, 1, Float32)
-            grid_cpu[1, 1, :, :] .= -2.0f0  # x = -2 is out of bounds
+            grid_cpu[1, 1, :, :] .= -2.0f0 # x = -2 is out of bounds
             grid = MtlArray(grid_cpu)
 
-            output = grid_sample(input, grid; padding_mode=:border)
+            output = grid_sample(input, grid; padding_mode = :border)
 
             @test output isa MtlArray
             @test all(isfinite.(Array(output)))
@@ -117,10 +128,10 @@ end
             input = MtlArray(ones(Float32, 8, 8, 1, 1))
             # Grid with out-of-bounds coordinates
             grid_cpu = create_identity_grid_2d(8, 8, 1, Float32)
-            grid_cpu[1, 1, :, :] .= -2.0f0  # x = -2 is out of bounds
+            grid_cpu[1, 1, :, :] .= -2.0f0 # x = -2 is out of bounds
             grid = MtlArray(grid_cpu)
 
-            output = grid_sample(input, grid; padding_mode=:zeros)
+            output = grid_sample(input, grid; padding_mode = :zeros)
 
             output_arr = Array(output)
             # The first column should have some zeros due to out-of-bounds x
@@ -144,7 +155,7 @@ end
             @test size(output_mtl) == (8, 8, 8, 1, 2)
 
             # With identity grid, should match input
-            @test isapprox(Array(output_mtl), input_cpu; rtol=1e-4)
+            @test isapprox(Array(output_mtl), input_cpu; rtol = 1.0e-4)
         end
 
         @testset "Downsampling 3D" begin
@@ -166,7 +177,7 @@ end
         output = grid_sample(input_cpu, grid_cpu)
 
         @test size(output) == (8, 8, 8, 1, 1)
-        @test isapprox(output, input_cpu; rtol=1e-4)
+        @test isapprox(output, input_cpu; rtol = 1.0e-4)
     end
 end
 
@@ -243,7 +254,7 @@ end
         input_cpu = rand(StableRNG(302), Float32, 4, 4, 1, 1)
         grid_cpu = create_identity_grid_2d(4, 4, 1, Float32)
 
-        ε = 1f-1 # the output is linear in the image, and a smaller step drowns in the rounding of Float32
+        ε = 1.0f-1 # the output is linear in the image, and a smaller step drowns in the rounding of Float32
 
         # Test d_input gradient at a specific location
         test_i, test_j = 2, 2
@@ -275,14 +286,14 @@ end
 
         analytical_grad = input_fdata[test_i, test_j, 1, 1]
 
-        @test isapprox(analytical_grad, fd_grad; rtol=1e-3)
+        @test isapprox(analytical_grad, fd_grad; rtol = 1.0e-3)
     end
 
     @testset "Grid gradient correctness via finite differences" begin
         input_cpu = rand(StableRNG(303), Float32, 8, 8, 1, 1)
         grid_cpu = create_identity_grid_2d(8, 8, 1, Float32) .* 0.5f0
 
-        ε = 1f-4
+        ε = 1.0f-4
 
         # Test d_grid gradient at a specific location
         test_coord, test_i, test_j = 1, 4, 4
@@ -314,7 +325,7 @@ end
 
         analytical_grad = grid_fdata[test_coord, test_i, test_j, 1]
 
-        @test isapprox(analytical_grad, fd_grad; rtol=1e-2)
+        @test isapprox(analytical_grad, fd_grad; rtol = 1.0e-2)
     end
 end
 
@@ -351,7 +362,7 @@ end
         input_cpu = rand(StableRNG(401), Float32, 4, 4, 4, 1, 1)
         grid_cpu = create_identity_grid_3d(4, 4, 4, 1, Float32)
 
-        ε = 1f-1 # the output is linear in the image, and a smaller step drowns in the rounding of Float32
+        ε = 1.0f-1 # the output is linear in the image, and a smaller step drowns in the rounding of Float32
         test_i, test_j, test_k = 2, 2, 2
 
         input_plus = copy(input_cpu)
@@ -377,7 +388,7 @@ end
 
         analytical_grad = input_fdata[test_i, test_j, test_k, 1, 1]
 
-        @test isapprox(analytical_grad, fd_grad; rtol=1e-3)
+        @test isapprox(analytical_grad, fd_grad; rtol = 1.0e-3)
     end
 end
 
@@ -392,11 +403,11 @@ end
         # Identity grid - should return the same image
         grid = create_identity_grid_2d(4, 4, 1, Float32)
 
-        output = grid_sample(input, grid; interpolation=:nearest)
+        output = grid_sample(input, grid; interpolation = :nearest)
 
         @test size(output) == (4, 4, 1, 1)
         # With identity grid and align_corners=true, output should match input
-        @test isapprox(output, input; rtol=1e-5)
+        @test isapprox(output, input; rtol = 1.0e-5)
     end
 
     @testset "HU preservation - output values subset of input" begin
@@ -405,7 +416,7 @@ end
         # Random grid within bounds
         grid = (rand(StableRNG(601), Float32, 2, 6, 6, 1) .- 0.5f0) .* 1.8f0
 
-        output = grid_sample(input, grid; interpolation=:nearest)
+        output = grid_sample(input, grid; interpolation = :nearest)
 
         # All output values must be present in input (HU preservation)
         input_vals = Set(vec(input))
@@ -415,15 +426,17 @@ end
 
     @testset "Exact value preservation" begin
         # Create input with distinct values
-        input = Float32[1.0 2.0 3.0 4.0;
-                        5.0 6.0 7.0 8.0;
-                        9.0 10.0 11.0 12.0;
-                        13.0 14.0 15.0 16.0]
+        input = Float32[
+            1.0 2.0 3.0 4.0
+            5.0 6.0 7.0 8.0
+            9.0 10.0 11.0 12.0
+            13.0 14.0 15.0 16.0
+        ]
         input = reshape(input, 4, 4, 1, 1)
 
         # Grid pointing to center of each pixel
         grid = create_identity_grid_2d(4, 4, 1, Float32)
-        output = grid_sample(input, grid; interpolation=:nearest)
+        output = grid_sample(input, grid; interpolation = :nearest)
 
         # Should match exactly (not just approximately)
         @test output == input
@@ -437,7 +450,7 @@ end
             input_mtl = MtlArray(input_cpu)
             grid_mtl = MtlArray(grid_cpu)
 
-            output_mtl = grid_sample(input_mtl, grid_mtl; interpolation=:nearest)
+            output_mtl = grid_sample(input_mtl, grid_mtl; interpolation = :nearest)
 
             @test output_mtl isa MtlArray
             @test size(output_mtl) == (16, 16, 1, 2)
@@ -453,10 +466,15 @@ end
             input = MtlArray(rand(StableRNG(620), Float32, 8, 8, 1, 1))
             # Grid with some out-of-bounds coordinates
             grid_cpu = create_identity_grid_2d(8, 8, 1, Float32)
-            grid_cpu[1, 1, :, :] .= -2.0f0  # x = -2 is out of bounds
+            grid_cpu[1, 1, :, :] .= -2.0f0 # x = -2 is out of bounds
             grid = MtlArray(grid_cpu)
 
-            output = grid_sample(input, grid; padding_mode=:border, interpolation=:nearest)
+            output = grid_sample(
+                input,
+                grid;
+                padding_mode = :border,
+                interpolation = :nearest,
+            )
 
             @test output isa MtlArray
             @test all(isfinite.(Array(output)))
@@ -468,13 +486,20 @@ end
         end
 
         @testset "padding_mode=:zeros with nearest" begin
-            input = MtlArray(ones(Float32, 8, 8, 1, 1) .+ rand(StableRNG(630), Float32, 8, 8, 1, 1))
+            input = MtlArray(
+                ones(Float32, 8, 8, 1, 1) .+ rand(StableRNG(630), Float32, 8, 8, 1, 1),
+            )
             # Grid with out-of-bounds coordinates
             grid_cpu = create_identity_grid_2d(8, 8, 1, Float32)
-            grid_cpu[1, 1, :, :] .= -2.0f0  # x = -2 is out of bounds
+            grid_cpu[1, 1, :, :] .= -2.0f0 # x = -2 is out of bounds
             grid = MtlArray(grid_cpu)
 
-            output = grid_sample(input, grid; padding_mode=:zeros, interpolation=:nearest)
+            output = grid_sample(
+                input,
+                grid;
+                padding_mode = :zeros,
+                interpolation = :nearest,
+            )
 
             output_arr = Array(output)
             # Some values should be zero due to out-of-bounds
@@ -488,17 +513,17 @@ end
         input_cpu = rand(StableRNG(700), Float32, 4, 4, 4, 1, 1)
         grid_cpu = create_identity_grid_3d(4, 4, 4, 1, Float32)
 
-        output = grid_sample(input_cpu, grid_cpu; interpolation=:nearest)
+        output = grid_sample(input_cpu, grid_cpu; interpolation = :nearest)
 
         @test size(output) == (4, 4, 4, 1, 1)
-        @test isapprox(output, input_cpu; rtol=1e-4)
+        @test isapprox(output, input_cpu; rtol = 1.0e-4)
     end
 
     @testset "3D HU preservation" begin
         input_cpu = rand(StableRNG(710), Float32, 6, 6, 6, 1, 1)
         grid_cpu = (rand(StableRNG(711), Float32, 3, 4, 4, 4, 1) .- 0.5f0) .* 1.8f0
 
-        output = grid_sample(input_cpu, grid_cpu; interpolation=:nearest)
+        output = grid_sample(input_cpu, grid_cpu; interpolation = :nearest)
 
         input_vals = Set(vec(input_cpu))
         output_vals = Set(vec(output))
@@ -513,7 +538,7 @@ end
             input_mtl = MtlArray(input_cpu)
             grid_mtl = MtlArray(grid_cpu)
 
-            output_mtl = grid_sample(input_mtl, grid_mtl; interpolation=:nearest)
+            output_mtl = grid_sample(input_mtl, grid_mtl; interpolation = :nearest)
 
             @test output_mtl isa MtlArray
             @test size(output_mtl) == (8, 8, 8, 1, 1)
@@ -542,7 +567,12 @@ end
         fn_codual = Both(grid_sample, nothing)
 
         # Forward pass through the function with interpolation=:nearest
-        output_codual, pullback = with_way_back(fn_codual, input_codual, grid_codual; interpolation=:nearest)
+        output_codual, pullback = with_way_back(
+            fn_codual,
+            input_codual,
+            grid_codual;
+            interpolation = :nearest,
+        )
 
         @test size(output_codual.x) == (8, 8, 1, 1)
 
@@ -572,7 +602,12 @@ end
             grid_codual = Both(grid_mtl, grid_fdata)
             fn_codual = Both(grid_sample, nothing)
 
-            output_codual, pullback = with_way_back(fn_codual, input_codual, grid_codual; interpolation=:nearest)
+            output_codual, pullback = with_way_back(
+                fn_codual,
+                input_codual,
+                grid_codual;
+                interpolation = :nearest,
+            )
 
             @test output_codual.x isa MtlArray
 
@@ -604,30 +639,41 @@ end
 
     @testset "2D bilinear align_corners=true" begin
         # Create test data
-        input_jl = rand(StableRNG(500), Float32, 8, 8, 2, 2)  # (X, Y, C, N)
-        grid_jl = (rand(StableRNG(501), Float32, 2, 6, 6, 2) .- 0.5f0) .* 1.8f0  # (2, X_out, Y_out, N)
+        input_jl = rand(StableRNG(500), Float32, 8, 8, 2, 2) # (X, Y, C, N)
+        grid_jl = (rand(StableRNG(501), Float32, 2, 6, 6, 2) .- 0.5f0) .*
+            1.8f0 # (2, X_out, Y_out, N)
 
         # Convert to PyTorch convention: (N, C, H, W) and (N, H, W, 2)
         # Julia (X, Y, C, N) -> PyTorch (N, C, Y, X) requires permutation
-        input_pt = permutedims(input_jl, (4, 3, 2, 1))  # (N, C, Y, X)
+        input_pt = permutedims(input_jl, (4, 3, 2, 1)) # (N, C, Y, X)
         # Julia grid (2, X_out, Y_out, N) -> PyTorch (N, Y_out, X_out, 2)
-        grid_pt = permutedims(grid_jl, (4, 3, 2, 1))  # (N, Y_out, X_out, 2)
+        grid_pt = permutedims(grid_jl, (4, 3, 2, 1)) # (N, Y_out, X_out, 2)
 
         # Run Julia
-        output_jl = grid_sample(input_jl, grid_jl; padding_mode=:zeros, align_corners=true)
+        output_jl = grid_sample(
+            input_jl,
+            grid_jl;
+            padding_mode = :zeros,
+            align_corners = true,
+        )
 
         # Run PyTorch
         input_torch = to_torch(input_pt)
         grid_torch = to_torch(grid_pt)
-        output_torch = F.grid_sample(input_torch, grid_torch, mode="bilinear",
-                                     padding_mode="zeros", align_corners=true)
+        output_torch = F.grid_sample(
+            input_torch,
+            grid_torch,
+            mode = "bilinear",
+            padding_mode = "zeros",
+            align_corners = true,
+        )
         output_pt = pyconvert(Array{Float32}, output_torch.detach().numpy())
 
         # Convert PyTorch output back to Julia convention
-        output_pt_jl = permutedims(output_pt, (4, 3, 2, 1))  # (X, Y, C, N)
+        output_pt_jl = permutedims(output_pt, (4, 3, 2, 1)) # (X, Y, C, N)
 
         @test size(output_jl) == size(output_pt_jl)
-        @test isapprox(output_jl, output_pt_jl; rtol=1e-5)
+        @test isapprox(output_jl, output_pt_jl; rtol = 1.0e-5)
     end
 
     @testset "2D bilinear align_corners=false" begin
@@ -637,16 +683,26 @@ end
         input_pt = permutedims(input_jl, (4, 3, 2, 1))
         grid_pt = permutedims(grid_jl, (4, 3, 2, 1))
 
-        output_jl = grid_sample(input_jl, grid_jl; padding_mode=:zeros, align_corners=false)
+        output_jl = grid_sample(
+            input_jl,
+            grid_jl;
+            padding_mode = :zeros,
+            align_corners = false,
+        )
 
         input_torch = to_torch(input_pt)
         grid_torch = to_torch(grid_pt)
-        output_torch = F.grid_sample(input_torch, grid_torch, mode="bilinear",
-                                     padding_mode="zeros", align_corners=false)
+        output_torch = F.grid_sample(
+            input_torch,
+            grid_torch,
+            mode = "bilinear",
+            padding_mode = "zeros",
+            align_corners = false,
+        )
         output_pt = pyconvert(Array{Float32}, output_torch.detach().numpy())
         output_pt_jl = permutedims(output_pt, (4, 3, 2, 1))
 
-        @test isapprox(output_jl, output_pt_jl; rtol=1e-5)
+        @test isapprox(output_jl, output_pt_jl; rtol = 1.0e-5)
     end
 
     @testset "2D border padding" begin
@@ -657,39 +713,60 @@ end
         input_pt = permutedims(input_jl, (4, 3, 2, 1))
         grid_pt = permutedims(grid_jl, (4, 3, 2, 1))
 
-        output_jl = grid_sample(input_jl, grid_jl; padding_mode=:border, align_corners=true)
+        output_jl = grid_sample(
+            input_jl,
+            grid_jl;
+            padding_mode = :border,
+            align_corners = true,
+        )
 
         input_torch = to_torch(input_pt)
         grid_torch = to_torch(grid_pt)
-        output_torch = F.grid_sample(input_torch, grid_torch, mode="bilinear",
-                                     padding_mode="border", align_corners=true)
+        output_torch = F.grid_sample(
+            input_torch,
+            grid_torch,
+            mode = "bilinear",
+            padding_mode = "border",
+            align_corners = true,
+        )
         output_pt = pyconvert(Array{Float32}, output_torch.detach().numpy())
         output_pt_jl = permutedims(output_pt, (4, 3, 2, 1))
 
-        @test isapprox(output_jl, output_pt_jl; rtol=1e-5)
+        @test isapprox(output_jl, output_pt_jl; rtol = 1.0e-5)
     end
 
     @testset "3D trilinear align_corners=true" begin
-        input_jl = rand(StableRNG(510), Float32, 6, 6, 6, 1, 1)  # (X, Y, Z, C, N)
-        grid_jl = (rand(StableRNG(511), Float32, 3, 4, 4, 4, 1) .- 0.5f0) .* 1.8f0  # (3, X_out, Y_out, Z_out, N)
+        input_jl = rand(StableRNG(510), Float32, 6, 6, 6, 1, 1) # (X, Y, Z, C, N)
+        grid_jl = (rand(StableRNG(511), Float32, 3, 4, 4, 4, 1) .- 0.5f0) .*
+            1.8f0 # (3, X_out, Y_out, Z_out, N)
 
         # Julia (X, Y, Z, C, N) -> PyTorch (N, C, D, H, W) = (N, C, Z, Y, X)
         input_pt = permutedims(input_jl, (5, 4, 3, 2, 1))
         # Julia grid (3, X_out, Y_out, Z_out, N) -> PyTorch (N, D_out, H_out, W_out, 3)
         grid_pt = permutedims(grid_jl, (5, 4, 3, 2, 1))
 
-        output_jl = grid_sample(input_jl, grid_jl; padding_mode=:zeros, align_corners=true)
+        output_jl = grid_sample(
+            input_jl,
+            grid_jl;
+            padding_mode = :zeros,
+            align_corners = true,
+        )
 
         input_torch = to_torch(input_pt)
         grid_torch = to_torch(grid_pt)
         # PyTorch uses "bilinear" for 5D input (it automatically does trilinear)
-        output_torch = F.grid_sample(input_torch, grid_torch, mode="bilinear",
-                                     padding_mode="zeros", align_corners=true)
+        output_torch = F.grid_sample(
+            input_torch,
+            grid_torch,
+            mode = "bilinear",
+            padding_mode = "zeros",
+            align_corners = true,
+        )
         output_pt = pyconvert(Array{Float32}, output_torch.detach().numpy())
         output_pt_jl = permutedims(output_pt, (5, 4, 3, 2, 1))
 
         @test size(output_jl) == size(output_pt_jl)
-        @test isapprox(output_jl, output_pt_jl; rtol=1e-5)
+        @test isapprox(output_jl, output_pt_jl; rtol = 1.0e-5)
     end
 
     @testset "2D nearest align_corners=true" begin
@@ -699,12 +776,23 @@ end
         input_pt = permutedims(input_jl, (4, 3, 2, 1))
         grid_pt = permutedims(grid_jl, (4, 3, 2, 1))
 
-        output_jl = grid_sample(input_jl, grid_jl; padding_mode=:zeros, align_corners=true, interpolation=:nearest)
+        output_jl = grid_sample(
+            input_jl,
+            grid_jl;
+            padding_mode = :zeros,
+            align_corners = true,
+            interpolation = :nearest,
+        )
 
         input_torch = to_torch(input_pt)
         grid_torch = to_torch(grid_pt)
-        output_torch = F.grid_sample(input_torch, grid_torch, mode="nearest",
-                                     padding_mode="zeros", align_corners=true)
+        output_torch = F.grid_sample(
+            input_torch,
+            grid_torch,
+            mode = "nearest",
+            padding_mode = "zeros",
+            align_corners = true,
+        )
         output_pt = pyconvert(Array{Float32}, output_torch.detach().numpy())
         output_pt_jl = permutedims(output_pt, (4, 3, 2, 1))
 
@@ -720,12 +808,23 @@ end
         input_pt = permutedims(input_jl, (4, 3, 2, 1))
         grid_pt = permutedims(grid_jl, (4, 3, 2, 1))
 
-        output_jl = grid_sample(input_jl, grid_jl; padding_mode=:zeros, align_corners=false, interpolation=:nearest)
+        output_jl = grid_sample(
+            input_jl,
+            grid_jl;
+            padding_mode = :zeros,
+            align_corners = false,
+            interpolation = :nearest,
+        )
 
         input_torch = to_torch(input_pt)
         grid_torch = to_torch(grid_pt)
-        output_torch = F.grid_sample(input_torch, grid_torch, mode="nearest",
-                                     padding_mode="zeros", align_corners=false)
+        output_torch = F.grid_sample(
+            input_torch,
+            grid_torch,
+            mode = "nearest",
+            padding_mode = "zeros",
+            align_corners = false,
+        )
         output_pt = pyconvert(Array{Float32}, output_torch.detach().numpy())
         output_pt_jl = permutedims(output_pt, (4, 3, 2, 1))
 
@@ -734,17 +833,29 @@ end
 
     @testset "2D nearest border padding" begin
         input_jl = rand(StableRNG(524), Float32, 8, 8, 1, 1)
-        grid_jl = (rand(StableRNG(525), Float32, 2, 4, 4, 1) .- 0.5f0) .* 3.0f0  # Out-of-bounds coords
+        grid_jl = (rand(StableRNG(525), Float32, 2, 4, 4, 1) .- 0.5f0) .*
+            3.0f0 # Out-of-bounds coords
 
         input_pt = permutedims(input_jl, (4, 3, 2, 1))
         grid_pt = permutedims(grid_jl, (4, 3, 2, 1))
 
-        output_jl = grid_sample(input_jl, grid_jl; padding_mode=:border, align_corners=true, interpolation=:nearest)
+        output_jl = grid_sample(
+            input_jl,
+            grid_jl;
+            padding_mode = :border,
+            align_corners = true,
+            interpolation = :nearest,
+        )
 
         input_torch = to_torch(input_pt)
         grid_torch = to_torch(grid_pt)
-        output_torch = F.grid_sample(input_torch, grid_torch, mode="nearest",
-                                     padding_mode="border", align_corners=true)
+        output_torch = F.grid_sample(
+            input_torch,
+            grid_torch,
+            mode = "nearest",
+            padding_mode = "border",
+            align_corners = true,
+        )
         output_pt = pyconvert(Array{Float32}, output_torch.detach().numpy())
         output_pt_jl = permutedims(output_pt, (4, 3, 2, 1))
 
@@ -758,12 +869,23 @@ end
         input_pt = permutedims(input_jl, (5, 4, 3, 2, 1))
         grid_pt = permutedims(grid_jl, (5, 4, 3, 2, 1))
 
-        output_jl = grid_sample(input_jl, grid_jl; padding_mode=:zeros, align_corners=true, interpolation=:nearest)
+        output_jl = grid_sample(
+            input_jl,
+            grid_jl;
+            padding_mode = :zeros,
+            align_corners = true,
+            interpolation = :nearest,
+        )
 
         input_torch = to_torch(input_pt)
         grid_torch = to_torch(grid_pt)
-        output_torch = F.grid_sample(input_torch, grid_torch, mode="nearest",
-                                     padding_mode="zeros", align_corners=true)
+        output_torch = F.grid_sample(
+            input_torch,
+            grid_torch,
+            mode = "nearest",
+            padding_mode = "zeros",
+            align_corners = true,
+        )
         output_pt = pyconvert(Array{Float32}, output_torch.detach().numpy())
         output_pt_jl = permutedims(output_pt, (5, 4, 3, 2, 1))
 
@@ -776,21 +898,33 @@ end
         input_jl = rand(StableRNG(540), Float32, 16, 16, 1, 1)
         grid_jl = (rand(StableRNG(541), Float32, 2, 12, 12, 1) .- 0.5f0) .* 1.8f0
 
-        output_jl = grid_sample(input_jl, grid_jl; padding_mode=:zeros, align_corners=true, interpolation=:nearest)
+        output_jl = grid_sample(
+            input_jl,
+            grid_jl;
+            padding_mode = :zeros,
+            align_corners = true,
+            interpolation = :nearest,
+        )
 
         # Get unique values
         input_vals = Set(vec(input_jl))
-        output_vals = Set(filter(!iszero, vec(output_jl)))  # Exclude zeros from padding
+        output_vals = Set(filter(!iszero, vec(output_jl))) # Exclude zeros from padding
 
         # All non-zero output values must be present in input
         @test issubset(output_vals, input_vals)
 
         # With bilinear, we expect new values to be created (interpolated)
-        output_bilinear = grid_sample(input_jl, grid_jl; padding_mode=:zeros, align_corners=true, interpolation=:bilinear)
+        output_bilinear = grid_sample(
+            input_jl,
+            grid_jl;
+            padding_mode = :zeros,
+            align_corners = true,
+            interpolation = :bilinear,
+        )
         bilinear_vals = Set(filter(!iszero, vec(output_bilinear)))
 
         # Bilinear creates values not in input (interpolation)
         # Note: This may not always be true for edge cases, so we use a lenient test
-        @test length(bilinear_vals) > 0  # Just verify bilinear produces output
+        @test length(bilinear_vals) > 0 # Just verify bilinear produces output
     end
 end

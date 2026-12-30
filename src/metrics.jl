@@ -6,7 +6,7 @@
 # ============================================================================
 
 # Extract scalar from 1-element GPU array without scalar indexing
-@inline function _extract_scalar(arr::AbstractArray{T}) where T
+@inline function _extract_scalar(arr::AbstractArray{T}) where {T}
     # Use reduce to extract the single value - works on GPU
     return _total(arr)
 end
@@ -34,12 +34,13 @@ target = MtlArray(rand(Float32, 64, 64, 1, 1))
 loss = mse_loss(pred, target)
 ```
 """
-function mse_loss(pred::AbstractArray{T}, target::AbstractArray{T}) where T
-    @assert size(pred) == size(target) "Size mismatch: pred $(size(pred)) vs target $(size(target))"
+function mse_loss(pred::AbstractArray{T}, target::AbstractArray{T}) where {T}
+    @assert size(pred) ==
+        size(target) "Size mismatch: pred $(size(pred)) vs target $(size(target))"
     return _mse_loss_impl(pred, target)
 end
 
-function _mse_loss_impl(pred::AbstractArray{T}, target::AbstractArray{T}) where T
+function _mse_loss_impl(pred::AbstractArray{T}, target::AbstractArray{T}) where {T}
     # Compute squared differences
     n = length(pred)
     sq_diff = _new(pred)
@@ -74,8 +75,6 @@ function _∇mse_loss!(d_pred, d_target, d_output_arr, pred, target)
     return nothing
 end
 
-
-
 # ============================================================================
 # Dice Score and Dice Loss
 # ============================================================================
@@ -101,17 +100,19 @@ Summed over all elements.
 For binary segmentation masks, pred and target should contain values in [0, 1].
 For soft masks (probabilities), this computes the soft Dice score.
 """
-function dice_score(pred::AbstractArray{T,4}, target::AbstractArray{T,4}) where T
-    @assert size(pred) == size(target) "Size mismatch: pred $(size(pred)) vs target $(size(target))"
+function dice_score(pred::AbstractArray{T, 4}, target::AbstractArray{T, 4}) where {T}
+    @assert size(pred) ==
+        size(target) "Size mismatch: pred $(size(pred)) vs target $(size(target))"
     return _dice_score_impl(pred, target)
 end
 
-function dice_score(pred::AbstractArray{T,5}, target::AbstractArray{T,5}) where T
-    @assert size(pred) == size(target) "Size mismatch: pred $(size(pred)) vs target $(size(target))"
+function dice_score(pred::AbstractArray{T, 5}, target::AbstractArray{T, 5}) where {T}
+    @assert size(pred) ==
+        size(target) "Size mismatch: pred $(size(pred)) vs target $(size(target))"
     return _dice_score_impl(pred, target)
 end
 
-function _dice_score_impl(pred::AbstractArray{T}, target::AbstractArray{T}) where T
+function _dice_score_impl(pred::AbstractArray{T}, target::AbstractArray{T}) where {T}
     # Compute intersection and union element-wise
     inter = _new(pred)
     union_arr = _new(pred)
@@ -128,7 +129,7 @@ function _dice_score_impl(pred::AbstractArray{T}, target::AbstractArray{T}) wher
     union_sum = _total(union_arr)
 
     # Compute Dice score: 2 * intersection / union
-    eps = T(1e-7)  # Avoid division by zero
+    eps = T(1.0e-7) # Avoid division by zero
     dice = T(2) * inter_sum / (union_sum + eps)
 
     result = _boxed(dice, pred)
@@ -140,8 +141,16 @@ end
 #   = 2*d(inter)/d(pred[i])/union - 2*inter*d(union)/d(pred[i])/union^2
 #   = 2*t/union - 2*inter/union^2
 #   = 2*(t*union - inter)/union^2
-function _∇dice_score!(d_pred, d_target, d_output_arr, pred, target, inter_sum::T, union_sum::T) where T
-    eps = T(1e-7)
+function _∇dice_score!(
+    d_pred,
+    d_target,
+    d_output_arr,
+    pred,
+    target,
+    inter_sum::T,
+    union_sum::T,
+) where {T}
+    eps = T(1.0e-7)
     union_safe = union_sum + eps
     two = T(2)
 
@@ -161,7 +170,6 @@ function _∇dice_score!(d_pred, d_target, d_output_arr, pred, target, inter_sum
     return nothing
 end
 
-
 """
     dice_loss(pred, target)
 
@@ -176,7 +184,7 @@ Compute the Dice loss between `pred` and `target`.
 # Returns
 - Scalar Dice loss value (between 0 and 1), as 1-element array
 """
-function dice_loss(pred::AbstractArray{T,4}, target::AbstractArray{T,4}) where T
+function dice_loss(pred::AbstractArray{T, 4}, target::AbstractArray{T, 4}) where {T}
     score = dice_score(pred, target)
     result = _new(score)
     # Use GPU-compatible operation
@@ -186,7 +194,7 @@ function dice_loss(pred::AbstractArray{T,4}, target::AbstractArray{T,4}) where T
     return result
 end
 
-function dice_loss(pred::AbstractArray{T,5}, target::AbstractArray{T,5}) where T
+function dice_loss(pred::AbstractArray{T, 5}, target::AbstractArray{T, 5}) where {T}
     score = dice_score(pred, target)
     result = _new(score)
     _each(result) do idx
@@ -194,8 +202,6 @@ function dice_loss(pred::AbstractArray{T,5}, target::AbstractArray{T,5}) where T
     end
     return result
 end
-
-
 
 # ============================================================================
 # NCC Loss - Normalized Cross Correlation (Local)
@@ -227,19 +233,24 @@ Currently only supports 3D inputs. The NCC is computed as:
 where cross, var_pred, var_target are computed in local windows.
 """
 function ncc_loss(
-    pred::AbstractArray{T,5},
-    target::AbstractArray{T,5};
-    kernel_size::Int=7,
-    eps_num::T=T(1e-5),
-    eps_denom::T=T(1e-5)
-) where T
-    @assert size(pred) == size(target) "Size mismatch: pred $(size(pred)) vs target $(size(target))"
+    pred::AbstractArray{T, 5},
+    target::AbstractArray{T, 5};
+    kernel_size::Int = 7,
+    eps_num::T = T(1.0e-5),
+    eps_denom::T = T(1.0e-5),
+) where {T}
+    @assert size(pred) ==
+        size(target) "Size mismatch: pred $(size(pred)) vs target $(size(target))"
     return _ncc_loss_3d(pred, target, kernel_size, eps_num, eps_denom)
 end
 
 # Helper: compute local sum
 # This is a simple box filter implementation
-function _local_sum_3d!(output::AbstractArray{T,5}, input::AbstractArray{T,5}, kernel_size::Int) where T
+function _local_sum_3d!(
+    output::AbstractArray{T, 5},
+    input::AbstractArray{T, 5},
+    kernel_size::Int,
+) where {T}
     X, Y, Z, C, N = size(input)
     half_k = kernel_size ÷ 2
 
@@ -257,7 +268,12 @@ function _local_sum_3d!(output::AbstractArray{T,5}, input::AbstractArray{T,5}, k
                     i_in = i + ii
                     j_in = j + jj
                     k_in = k + kk
-                    if i_in >= 1 && i_in <= X && j_in >= 1 && j_in <= Y && k_in >= 1 && k_in <= Z
+                    if i_in >= 1 &&
+                            i_in <= X &&
+                            j_in >= 1 &&
+                            j_in <= Y &&
+                            k_in >= 1 &&
+                            k_in <= Z
                         sum_val += @inbounds input[i_in, j_in, k_in, c, n]
                     end
                     # Out-of-bounds contributes zero (zero padding)
@@ -283,12 +299,12 @@ end
 end
 
 function _ncc_loss_3d(
-    pred::AbstractArray{T,5},
-    target::AbstractArray{T,5},
+    pred::AbstractArray{T, 5},
+    target::AbstractArray{T, 5},
     kernel_size::Int,
     eps_num::T,
-    eps_denom::T
-) where T
+    eps_denom::T,
+) where {T}
     X, Y, Z, C, N = size(pred)
     kernel_vol = T(kernel_size^3)
 
@@ -364,15 +380,15 @@ end
 
 # Backward pass for NCC loss
 function _∇ncc_loss_3d!(
-    d_pred::AbstractArray{T,5},
-    d_target::AbstractArray{T,5},
+    d_pred::AbstractArray{T, 5},
+    d_target::AbstractArray{T, 5},
     d_output_arr,
-    pred::AbstractArray{T,5},
-    target::AbstractArray{T,5},
+    pred::AbstractArray{T, 5},
+    target::AbstractArray{T, 5},
     kernel_size::Int,
     eps_num::T,
-    eps_denom::T
-) where T
+    eps_denom::T,
+) where {T}
     X, Y, Z, C, N = size(pred)
     half_k = kernel_size ÷ 2
     kernel_vol = T(kernel_size^3)
@@ -433,12 +449,21 @@ function _∇ncc_loss_3d!(
                     k_out = k + kk
 
                     # Skip if output position is out of bounds
-                    if i_out < 1 || i_out > X || j_out < 1 || j_out > Y || k_out < 1 || k_out > Z
+                    if i_out < 1 ||
+                            i_out > X ||
+                            j_out < 1 ||
+                            j_out > Y ||
+                            k_out < 1 ||
+                            k_out > Z
                         continue
                     end
 
                     # Get local sums at output position
-                    out_idx = i_out + (j_out - 1) * X + (k_out - 1) * X * Y + (c - 1) * X * Y * Z + (n - 1) * X * Y * Z * C
+                    out_idx = i_out +
+                        (j_out - 1) * X +
+                        (k_out - 1) * X * Y +
+                        (c - 1) * X * Y * Z +
+                        (n - 1) * X * Y * Z * C
 
                     t_s = @inbounds t_sum[out_idx]
                     p_s = @inbounds p_sum[out_idx]
@@ -455,23 +480,29 @@ function _∇ncc_loss_3d!(
                     d_cross_d_pred = t_val - t_s / kernel_vol
 
                     # d(p_var)/d(pred[idx]) = 2*pred[idx] - 2*p_s/kernel_vol (if p_var > 0)
-                    d_pvar_d_pred = p_var > zero(T) ? T(2) * p_val - T(2) * p_s / kernel_vol : zero(T)
+                    d_pvar_d_pred = p_var > zero(T) ?
+                        T(2) * p_val - T(2) * p_s / kernel_vol :
+                        zero(T)
 
                     num = cross * cross + eps_num
                     d_num_d_pred = T(2) * cross * d_cross_d_pred
                     d_denom_d_pred = t_var * d_pvar_d_pred
 
-                    d_cc_d_pred = d_num_d_pred / denom - num * d_denom_d_pred / (denom * denom)
+                    d_cc_d_pred = d_num_d_pred / denom -
+                        num * d_denom_d_pred / (denom * denom)
 
                     d_pred_acc += scale * d_cc_d_pred
 
                     # Similarly for target
                     d_cross_d_target = p_val - p_s / kernel_vol
-                    d_tvar_d_target = t_var > zero(T) ? T(2) * t_val - T(2) * t_s / kernel_vol : zero(T)
+                    d_tvar_d_target = t_var > zero(T) ?
+                        T(2) * t_val - T(2) * t_s / kernel_vol :
+                        zero(T)
                     d_num_d_target = T(2) * cross * d_cross_d_target
                     d_denom_d_target = p_var * d_tvar_d_target
 
-                    d_cc_d_target = d_num_d_target / denom - num * d_denom_d_target / (denom * denom)
+                    d_cc_d_target = d_num_d_target / denom -
+                        num * d_denom_d_target / (denom * denom)
 
                     d_target_acc += scale * d_cc_d_target
                 end
@@ -484,4 +515,3 @@ function _∇ncc_loss_3d!(
 
     return nothing
 end
-

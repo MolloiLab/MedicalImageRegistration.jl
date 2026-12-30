@@ -1,5 +1,5 @@
 # Common types for MedicalImageRegistration.jl
-# 
+#
 
 # ============================================================================
 # AffineRegistration Configuration and State
@@ -42,7 +42,7 @@ reg = AffineRegistration{Float32}(
 moved = register(reg, moving, static)
 ```
 """
-mutable struct AffineRegistration{T, A<:AbstractArray{T}}
+mutable struct AffineRegistration{T, A <: AbstractArray{T}}
     # Configuration
     scales::Tuple{Vararg{Int}}
     iterations::Tuple{Vararg{Int}}
@@ -59,7 +59,7 @@ mutable struct AffineRegistration{T, A<:AbstractArray{T}}
 
     # Learned parameters (D, N) or (D, D, N) for rotation
     translation::A
-    rotation::AbstractArray{T,3}
+    rotation::AbstractArray{T, 3}
     zoom::A
     shear::A
 
@@ -87,19 +87,19 @@ Create a new AffineRegistration with default parameters.
 - `array_type::Type=Array`: Array type (Array, MtlArray, CuArray, etc.)
 """
 function AffineRegistration{T}(;
-    scales::Tuple{Vararg{Int}}=(4, 2),
-    iterations::Tuple{Vararg{Int}}=(500, 100),
-    learning_rate::T=T(1e-2),
-    is_3d::Bool=true,
-    align_corners::Bool=true,
-    padding_mode::Symbol=:border,
-    with_translation::Bool=true,
-    with_rotation::Bool=true,
-    with_zoom::Bool=true,
-    with_shear::Bool=false,
-    batch_size::Int=1,
-    array_type::Type{<:AbstractArray}=Array
-) where T
+    scales::Tuple{Vararg{Int}} = (4, 2),
+    iterations::Tuple{Vararg{Int}} = (500, 100),
+    learning_rate::T = T(1.0e-2),
+    is_3d::Bool = true,
+    align_corners::Bool = true,
+    padding_mode::Symbol = :border,
+    with_translation::Bool = true,
+    with_rotation::Bool = true,
+    with_zoom::Bool = true,
+    with_shear::Bool = false,
+    batch_size::Int = 1,
+    array_type::Type{<:AbstractArray} = Array,
+) where {T}
     # Dimension based on 2D/3D
     D = is_3d ? 3 : 2
     N = batch_size
@@ -136,15 +136,26 @@ function AffineRegistration{T}(;
     iters = length(iterations) >= length(scales) ? iterations[1:length(scales)] : iterations
 
     return AffineRegistration{T, typeof(translation)}(
-        scales, iters, learning_rate, is_3d, align_corners, padding_mode,
-        with_translation, with_rotation, with_zoom, with_shear,
-        translation, rotation, zoom, shear,
-        T[]
+        scales,
+        iters,
+        learning_rate,
+        is_3d,
+        align_corners,
+        padding_mode,
+        with_translation,
+        with_rotation,
+        with_zoom,
+        with_shear,
+        translation,
+        rotation,
+        zoom,
+        shear,
+        T[],
     )
 end
 
 # Convenience constructor that infers T from array_type
-function AffineRegistration(; T::Type{<:AbstractFloat}=Float32, kwargs...)
+function AffineRegistration(; T::Type{<:AbstractFloat} = Float32, kwargs...)
     return AffineRegistration{T}(; kwargs...)
 end
 
@@ -158,7 +169,7 @@ exactly zero to avoid landing on integer pixel coordinates in the grid, where
 the piecewise-linear interpolation gradient is unreliable (one-sided difference
 can have wrong sign/magnitude vs the true descent direction).
 """
-function reset!(reg::AffineRegistration{T}) where T
+function reset!(reg::AffineRegistration{T}) where {T}
     D = reg.is_3d ? 3 : 2
     N = size(reg.translation, 2)
 

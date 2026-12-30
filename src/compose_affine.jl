@@ -54,11 +54,11 @@ theta = compose_affine(translation, rotation, zoom, shear)
 ```
 """
 function compose_affine(
-    translation::AbstractArray{T,2},
-    rotation::AbstractArray{T,3},
-    zoom::AbstractArray{T,2},
-    shear::AbstractArray{T,2}
-) where T
+    translation::AbstractArray{T, 2},
+    rotation::AbstractArray{T, 3},
+    zoom::AbstractArray{T, 2},
+    shear::AbstractArray{T, 2},
+) where {T}
     D = size(translation, 1)
     N = size(translation, 2)
 
@@ -80,11 +80,11 @@ end
 # ============================================================================
 
 function _compose_affine_2d(
-    translation::AbstractArray{T,2},
-    rotation::AbstractArray{T,3},
-    zoom::AbstractArray{T,2},
-    shear::AbstractArray{T,2}
-) where T
+    translation::AbstractArray{T, 2},
+    rotation::AbstractArray{T, 3},
+    zoom::AbstractArray{T, 2},
+    shear::AbstractArray{T, 2},
+) where {T}
     N = size(translation, 2)
 
     # Output: (2, 3, N)
@@ -112,7 +112,8 @@ function _compose_affine_2d(
             if col == 1
                 s1 = sx
                 s2 = zero(T)
-            else  # col == 2
+            else
+                # col == 2
                 s1 = sxy
                 s2 = sy
             end
@@ -133,11 +134,11 @@ end
 # ============================================================================
 
 function _compose_affine_3d(
-    translation::AbstractArray{T,2},
-    rotation::AbstractArray{T,3},
-    zoom::AbstractArray{T,2},
-    shear::AbstractArray{T,2}
-) where T
+    translation::AbstractArray{T, 2},
+    rotation::AbstractArray{T, 3},
+    zoom::AbstractArray{T, 2},
+    shear::AbstractArray{T, 2},
+) where {T}
     N = size(translation, 2)
 
     # Output: (3, 4, N)
@@ -168,7 +169,8 @@ function _compose_affine_3d(
                 s1, s2, s3 = sx, zero(T), zero(T)
             elseif col == 2
                 s1, s2, s3 = sxy, sy, zero(T)
-            else  # col == 3
+            else
+                # col == 3
                 s1, s2, s3 = sxz, syz, sz
             end
 
@@ -203,16 +205,16 @@ end
 # ============================================================================
 
 function _∇compose_affine_2d!(
-    d_translation::AbstractArray{T,2},
-    d_rotation::AbstractArray{T,3},
-    d_zoom::AbstractArray{T,2},
-    d_shear::AbstractArray{T,2},
-    d_theta::AbstractArray{T,3},
-    translation::AbstractArray{T,2},
-    rotation::AbstractArray{T,3},
-    zoom::AbstractArray{T,2},
-    shear::AbstractArray{T,2}
-) where T
+    d_translation::AbstractArray{T, 2},
+    d_rotation::AbstractArray{T, 3},
+    d_zoom::AbstractArray{T, 2},
+    d_shear::AbstractArray{T, 2},
+    d_theta::AbstractArray{T, 3},
+    translation::AbstractArray{T, 2},
+    rotation::AbstractArray{T, 3},
+    zoom::AbstractArray{T, 2},
+    shear::AbstractArray{T, 2},
+) where {T}
     N = size(translation, 2)
 
     _each(d_theta) do idx
@@ -240,7 +242,8 @@ function _∇compose_affine_2d!(
                 # d_r1 += d_out * sx
                 Atomix.@atomic d_zoom[1, n] += d_out * r1
                 Atomix.@atomic d_rotation[row, 1, n] += d_out * sx
-            else  # col == 2
+            else
+                # col == 2
                 # theta[row, 2] = r1 * sxy + r2 * sy
                 # d_sxy += d_out * r1
                 # d_sy += d_out * r2
@@ -260,16 +263,16 @@ function _∇compose_affine_2d!(
 end
 
 function _∇compose_affine_3d!(
-    d_translation::AbstractArray{T,2},
-    d_rotation::AbstractArray{T,3},
-    d_zoom::AbstractArray{T,2},
-    d_shear::AbstractArray{T,2},
-    d_theta::AbstractArray{T,3},
-    translation::AbstractArray{T,2},
-    rotation::AbstractArray{T,3},
-    zoom::AbstractArray{T,2},
-    shear::AbstractArray{T,2}
-) where T
+    d_translation::AbstractArray{T, 2},
+    d_rotation::AbstractArray{T, 3},
+    d_zoom::AbstractArray{T, 2},
+    d_shear::AbstractArray{T, 2},
+    d_theta::AbstractArray{T, 3},
+    translation::AbstractArray{T, 2},
+    rotation::AbstractArray{T, 3},
+    zoom::AbstractArray{T, 2},
+    shear::AbstractArray{T, 2},
+) where {T}
     N = size(translation, 2)
 
     _each(d_theta) do idx
@@ -304,7 +307,8 @@ function _∇compose_affine_3d!(
                 Atomix.@atomic d_zoom[2, n] += d_out * r2
                 Atomix.@atomic d_rotation[row, 1, n] += d_out * sxy
                 Atomix.@atomic d_rotation[row, 2, n] += d_out * sy
-            else  # col == 3
+            else
+                # col == 3
                 # theta[row, 3] = r1 * sxz + r2 * syz + r3 * sz
                 Atomix.@atomic d_shear[2, n] += d_out * r1
                 Atomix.@atomic d_shear[3, n] += d_out * r2

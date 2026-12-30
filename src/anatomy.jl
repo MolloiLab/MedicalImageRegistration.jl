@@ -16,17 +16,23 @@
 # Running a loop body on either device, and adding into shared memory
 # ============================================================================
 
-struct _Atomic end   # many threads add into one array
-struct _Plain end    # the array belongs to this thread
+struct _Atomic end # many threads add into one array
+struct _Plain end  # the array belongs to this thread
 @inline _add!(::_Atomic, a, i, x) = (Atomix.@atomic a[i] += x; nothing)
 @inline _add!(::_Plain, a, i, x) = (@inbounds a[i] += x; nothing)
 
 # f(mode, target, index) for every index in 1:n, where f may add anywhere into target
-function _each_adding!(f::F, target::AbstractArray, own, n::Int, like=target) where {F}
+function _each_adding!(f::F, target::AbstractArray, own, n::Int, like = target) where {F}
     _each(i -> f(_Atomic(), target, i), n, like)
     return target
 end
-function _each_adding!(f::F, target::Array, own::Vector{<:Array}, n::Int, like=target) where {F}
+function _each_adding!(
+    f::F,
+    target::Array,
+    own::Vector{<:Array},
+    n::Int,
+    like = target,
+) where {F}
     parts = length(own)
     @sync for t in 1:parts
         Threads.@spawn begin
@@ -48,12 +54,12 @@ end
 _own(a::Array) = [_new(a) for _ in 1:Threads.nthreads()]
 _own(a::AbstractArray) = nothing
 
-@inline _mix(a::T, b::T, w) where {T<:Tuple} = map((p, q) -> muladd(w, q - p, p), a, b)
+@inline _mix(a::T, b::T, w) where {T <: Tuple} = map((p, q) -> muladd(w, q - p, p), a, b)
 @inline _read(a, i, ::Val{C}) where {C} = ntuple(c -> @inbounds(a[i + c]), Val(C))
-@inline _ijk(idx, n1, n2) = (q = idx - 1; (q % n1, (q ÷ n1) % n2, q ÷ (n1 * n2)))   # from 0
+@inline _ijk(idx, n1, n2) = (q = idx - 1; (q % n1, (q ÷ n1) % n2, q ÷ (n1 * n2))) # from 0
 
 # the 8 corners around the 0-based position (x, y, z) of an array (C, n1, n2, n3): value and slopes per voxel
-@inline function _corners(n::NTuple{3,Int}, p::NTuple{3,T}) where {T}
+@inline function _corners(n::NTuple{3, Int}, p::NTuple{3, T}) where {T}
     i = map((q, m) -> clamp(unsafe_trunc(Int, q), 0, m - 2), p, n)
     return i, map((q, k) -> q - T(k), p, i)
 end
@@ -61,26 +67,47 @@ end
     (i, j, k), (fx, fy, fz) = _corners(n, p)
     s1, s2, s3 = C, C * n[1], C * n[1] * n[2]
     o = i * s1 + j * s2 + k * s3
-    c0 = _mix(_mix(_read(a, o, vc), _read(a, o + s1, vc), fx), _mix(_read(a, o + s2, vc), _read(a, o + s1 + s2, vc), fx), fy)
+    c0 = _mix(
+        _mix(_read(a, o, vc), _read(a, o + s1, vc), fx),
+        _mix(_read(a, o + s2, vc), _read(a, o + s1 + s2, vc), fx),
+        fy,
+    )
     o += s3
-    c1 = _mix(_mix(_read(a, o, vc), _read(a, o + s1, vc), fx), _mix(_read(a, o + s2, vc), _read(a, o + s1 + s2, vc), fx), fy)
+    c1 = _mix(
+        _mix(_read(a, o, vc), _read(a, o + s1, vc), fx),
+        _mix(_read(a, o + s2, vc), _read(a, o + s1 + s2, vc), fx),
+        fy,
+    )
     return _mix(c0, c1, fz)
 end
 @inline function _value_and_slopes(a, n, p, vc::Val{C}) where {C}
     (i, j, k), (fx, fy, fz) = _corners(n, p)
     s1, s2, s3 = C, C * n[1], C * n[1] * n[2]
     o = i * s1 + j * s2 + k * s3
-    a000, a100, a010, a110 = _read(a, o, vc), _read(a, o + s1, vc), _read(a, o + s2, vc), _read(a, o + s1 + s2, vc)
+    a000, a100, a010, a110 = _read(a, o, vc),
+        _read(a, o + s1, vc),
+        _read(a, o + s2, vc),
+        _read(a, o + s1 + s2, vc)
     o += s3
-    a001, a101, a011, a111 = _read(a, o, vc), _read(a, o + s1, vc), _read(a, o + s2, vc), _read(a, o + s1 + s2, vc)
-    c00, c10, c01, c11 = _mix(a000, a100, fx), _mix(a010, a110, fx), _mix(a001, a101, fx), _mix(a011, a111, fx)
+    a001, a101, a011, a111 = _read(a, o, vc),
+        _read(a, o + s1, vc),
+        _read(a, o + s2, vc),
+        _read(a, o + s1 + s2, vc)
+    c00, c10, c01, c11 = _mix(a000, a100, fx),
+        _mix(a010, a110, fx),
+        _mix(a001, a101, fx),
+        _mix(a011, a111, fx)
     c0, c1 = _mix(c00, c10, fy), _mix(c01, c11, fy)
-    dx = _mix(_mix(map(-, a100, a000), map(-, a110, a010), fy), _mix(map(-, a101, a001), map(-, a111, a011), fy), fz)
+    dx = _mix(
+        _mix(map(-, a100, a000), map(-, a110, a010), fy),
+        _mix(map(-, a101, a001), map(-, a111, a011), fy),
+        fz,
+    )
     dy = _mix(map(-, c10, c00), map(-, c11, c01), fz)
     return _mix(c0, c1, fz), dx, dy, map(-, c1, c0)
 end
 # add g (3 numbers) to the 8 nodes around p, by their weights
-@inline function _spread!(mode, f, n, p::NTuple{3,T}, g::NTuple{3,T}) where {T}
+@inline function _spread!(mode, f, n, p::NTuple{3, T}, g::NTuple{3, T}) where {T}
     (i, j, k), (fx, fy, fz) = _corners(n, p)
     s1, s2, s3 = 3, 3 * n[1], 3 * n[1] * n[2]
     o = i * s1 + j * s2 + k * s3
@@ -99,20 +126,35 @@ end
 # ============================================================================
 
 struct _Grid{T}
-    n::NTuple{3,Int}
-    mm::NTuple{3,T}
-    first::NTuple{3,T}
+    n::NTuple{3, Int}
+    mm::NTuple{3, T}
+    first::NTuple{3, T}
 end
-_grid(first_, last_, mm, ::Type{T}) where {T} = _Grid{T}(ntuple(d -> max(4, ceil(Int, (last_[d] - first_[d]) / mm) + 1), 3), ntuple(_ -> T(mm), 3), T.(Tuple(first_)))
+_grid(first_, last_, mm, ::Type{T}) where {T} = _Grid{T}(
+    ntuple(d -> max(4, ceil(Int, (last_[d] - first_[d]) / mm) + 1), 3),
+    ntuple(_ -> T(mm), 3),
+    T.(Tuple(first_)),
+)
 _last(g::_Grid) = g.first .+ (g.n .- 1) .* g.mm
 
-@inline _tally(acc::NTuple{C,T}, w::T, h::T, at::Int) where {C,T} = ntuple(c -> acc[c] + (c == 1 ? w * h : c == at ? w : zero(T)), Val(C))
+@inline _tally(acc::NTuple{C, T}, w::T, h::T, at::Int) where {C, T} = ntuple(
+    c -> acc[c] + (c == 1 ? w * h : c == at ? w : zero(T)),
+    Val(C),
+)
 
 """
 One level of a scan: channel 1 the image, clipped to `window` and scaled to 0..1, then one channel per structure with the share of
 the voxel it fills. Each level voxel is the mean over its own extent, so thin slices are averaged and thick slices interpolated.
 """
-function _level(img::AbstractArray{T,3}, lab, channel_of, ::Val{C}, from::_Grid{T}, to::_Grid{T}, window) where {T,C}
+function _level(
+    img::AbstractArray{T, 3},
+    lab,
+    channel_of,
+    ::Val{C},
+    from::_Grid{T},
+    to::_Grid{T},
+    window,
+) where {T, C}
     out = _new(img, T, C, to.n...)
     sub = ntuple(d -> max(1, round(Int, to.mm[d] / from.mm[d])), 3)
     lo, scale = T(window[1]), one(T) / T(window[2] - window[1])
@@ -123,14 +165,34 @@ function _level(img::AbstractArray{T,3}, lab, channel_of, ::Val{C}, from::_Grid{
         v = _ijk(idx, nt[1], nt[2])
         acc = ntuple(_ -> zero(T), Val(C))
         for c in 1:sub[3], b in 1:sub[2], a in 1:sub[1]
-            p = ntuple(d -> clamp(start[d] + ratio[d] * (T(v[d]) + (T((a, b, c)[d]) - T(0.5)) / T(sub[d]) - T(0.5)), zero(T), T(n[d] - 1)), Val(3))
+            p = ntuple(
+                d -> clamp(
+                    start[d] +
+                        ratio[d] *
+                            (T(v[d]) + (T((a, b, c)[d]) - T(0.5)) / T(sub[d]) - T(0.5)),
+                    zero(T),
+                    T(n[d] - 1),
+                ),
+                Val(3),
+            )
             (i, j, k), (fx, fy, fz) = _corners(n, p)
             for e3 in 0:1, e2 in 0:1, e1 in 0:1
-                w = share * (e1 == 0 ? 1 - fx : fx) * (e2 == 0 ? 1 - fy : fy) * (e3 == 0 ? 1 - fz : fz)
+                w = share *
+                    (e1 == 0 ? 1 - fx : fx) *
+                    (e2 == 0 ? 1 - fy : fy) *
+                    (e3 == 0 ? 1 - fz : fz)
                 q = i + e1 + n[1] * (j + e2 + n[2] * (k + e3)) + 1
                 raw = @inbounds img[q]
-                h = isnan(raw) ? zero(T) : clamp((raw - lo) * scale, zero(T), one(T))     # a missing value counts as air
-                at = lab === nothing ? 0 : Int(@inbounds channel_of[Int(@inbounds lab[q]) + 1])
+                h = isnan(raw) ?
+                    zero(T) :
+                    clamp(
+                        (raw - lo) * scale,
+                        zero(T),
+                        one(T),
+                    ) # a missing value counts as air
+                at = lab === nothing ?
+                    0 :
+                    Int(@inbounds channel_of[Int(@inbounds lab[q]) + 1])
                 acc = _tally(acc, w, h, at)
             end
         end
@@ -153,7 +215,7 @@ function _smooth_nodes!(out, tmp, a, n, kernel, r)
     copyto!(out, tmp)
     return out
 end
-function _smooth_axis!(out::AbstractArray{T}, a, n, kernel, r, ::Val{A}) where {T,A}
+function _smooth_axis!(out::AbstractArray{T}, a, n, kernel, r, ::Val{A}) where {T, A}
     stride_ = A == 1 ? 3 : A == 2 ? 3n[1] : 3n[1] * n[2]
     _each(prod(n), out) do idx
         at = _ijk(idx, n[1], n[2])[A]
@@ -202,7 +264,11 @@ function _∇exponential!(g::AbstractArray{T}, tmp, own, u, n, sign_) where {T}
             q = _held(p, n, T)
             _, dx, dy, dz = _value_and_slopes(a, n, q, Val(3))
             inside = map(==, p, q)
-            s = (inside[1] ? sum(b .* dx) : zero(T), inside[2] ? sum(b .* dy) : zero(T), inside[3] ? sum(b .* dz) : zero(T))
+            s = (
+                inside[1] ? sum(b .* dx) : zero(T),
+                inside[2] ? sum(b .* dy) : zero(T),
+                inside[3] ? sum(b .* dz) : zero(T),
+            )
             for c in 1:3
                 _add!(mode, f, o + c, b[c] + s[c])
             end
@@ -238,18 +304,44 @@ end
 # ============================================================================
 
 "A voxel of the static level (index from 1): where it lies among the nodes, and where it goes in the moving level, both from 0."
-@inline function _where(idx, u, ns, nu, to_nodes, step, B::NTuple{12,T}) where {T}
+@inline function _where(idx, u, ns, nu, to_nodes, step, B::NTuple{12, T}) where {T}
     p = to_nodes .+ T.(_ijk(idx, ns[1], ns[2])) .* step
     z = p .+ _value(u, nu, p, Val(3))
-    return p, (B[1] * z[1] + B[2] * z[2] + B[3] * z[3] + B[4], B[5] * z[1] + B[6] * z[2] + B[7] * z[3] + B[8], B[9] * z[1] + B[10] * z[2] + B[11] * z[3] + B[12])
+    return p,
+        (
+            B[1] * z[1] + B[2] * z[2] + B[3] * z[3] + B[4],
+            B[5] * z[1] + B[6] * z[2] + B[7] * z[3] + B[8],
+            B[9] * z[1] + B[10] * z[2] + B[11] * z[3] + B[12],
+        )
 end
-@inline _within(q, n) = q[1] >= 0 && q[2] >= 0 && q[3] >= 0 && q[1] <= n[1] - 1 && q[2] <= n[2] - 1 && q[3] <= n[3] - 1
+@inline _within(q, n) = q[1] >= 0 &&
+    q[2] >= 0 &&
+    q[3] >= 0 &&
+    q[1] <= n[1] - 1 &&
+    q[2] <= n[2] - 1 &&
+    q[3] <= n[3] - 1
 
 """
 Loss at one voxel of the static level and its force on the nodes: sample the motion, go through the affine map into the moving level,
 sample every channel with its slopes, compare. Voxels that leave the moving scan do not count.
 """
-@inline function _voxel!(mode, f, idx, S, M, u, ns::NTuple{3,Int}, nm::NTuple{3,Int}, nu::NTuple{3,Int}, to_nodes, step, B::NTuple{12,T}, w::NTuple{C,T}, focus, nf) where {T,C}
+@inline function _voxel!(
+    mode,
+    f,
+    idx,
+    S,
+    M,
+    u,
+    ns::NTuple{3, Int},
+    nm::NTuple{3, Int},
+    nu::NTuple{3, Int},
+    to_nodes,
+    step,
+    B::NTuple{12, T},
+    w::NTuple{C, T},
+    focus,
+    nf,
+) where {T, C}
     p, q = _where(idx, u, ns, nu, to_nodes, step, B)
     _within(q, nm) || return nothing
     m, dx, dy, dz = _value_and_slopes(M, nm, q, Val(C))
@@ -257,8 +349,18 @@ sample every channel with its slopes, compare. Voxels that leave the moving scan
     at = focus === nothing ? one(T) : _value(focus, nu, p, Val(1))[1]
     rw = map((a, b) -> a * b * at, w, r)
     gx, gy, gz = 2sum(map(*, rw, dx)), 2sum(map(*, rw, dy)), 2sum(map(*, rw, dz))
-    _spread!(mode, f, nu, p, (B[1] * gx + B[5] * gy + B[9] * gz, B[2] * gx + B[6] * gy + B[10] * gz, B[3] * gx + B[7] * gy + B[11] * gz))
-    c = nf + 2 * (idx % 256)                                # the loss and the weight that counted, over 256 places
+    _spread!(
+        mode,
+        f,
+        nu,
+        p,
+        (
+            B[1] * gx + B[5] * gy + B[9] * gz,
+            B[2] * gx + B[6] * gy + B[10] * gz,
+            B[3] * gx + B[7] * gy + B[11] * gz,
+        ),
+    )
+    c = nf + 2 * (idx % 256) # the loss and the weight that counted, over 256 places
     _add!(mode, f, c + 1, sum(map(*, rw, r)))
     _add!(mode, f, c + 2, at)
     return nothing
@@ -268,14 +370,20 @@ end
 function _maps(::Type{T}, gs, gm, gu, A) where {T}
     B = ntuple(12) do e
         r, c = (e - 1) ÷ 4 + 1, (e - 1) % 4 + 1
-        s = c <= 3 ? A[r, c] * gu.mm[c] : A[r, 1] * gu.first[1] + A[r, 2] * gu.first[2] + A[r, 3] * gu.first[3] + A[r, 4] - gm.first[r]
+        s = c <= 3 ?
+            A[r, c] * gu.mm[c] :
+            A[r, 1] * gu.first[1] +
+                A[r, 2] * gu.first[2] +
+                A[r, 3] * gu.first[3] +
+                A[r, 4] -
+                gm.first[r]
         T(s / gm.mm[r])
     end
     return B, T.((gs.first .- gu.first) ./ gu.mm), T.(gs.mm ./ gu.mm)
 end
 
 "The loss (mean over the voxels that count) of motion `u`, and the force on the nodes in `force`. `every` > 1 takes one voxel in `every`."
-function _sweep!(force, buffer, own, S, M, u, gs, gm, gu, A, w, focus; every=1, start=0)
+function _sweep!(force, buffer, own, S, M, u, gs, gm, gu, A, w, focus; every = 1, start = 0)
     T = eltype(u)
     B, to_nodes, step = _maps(T, gs, gm, gu, A)
     ns, nm, nu, nf = gs.n, gm.n, gu.n, length(force)
@@ -285,7 +393,7 @@ function _sweep!(force, buffer, own, S, M, u, gs, gm, gu, A, w, focus; every=1, 
         idx = every == 1 ? i : (i - 1) * every + 1 + (start + 7919 * (i - 1)) % every
         _voxel!(mode, f, idx, S, M, u, ns, nm, nu, to_nodes, step, B, w, focus, nf)
     end
-    tail = Array(view(buffer, nf+1:nf+512))
+    tail = Array(view(buffer, nf + 1:nf + 512))
     counted = max(sum(@view tail[2:2:end]), one(T))
     copyto!(force, 1, buffer, 1, nf)
     force .*= one(T) / counted
@@ -296,8 +404,36 @@ end
 The same with a loss of the user for the images: the moved image is written out, Enzyme gives the slope of the loss at each of its
 voxels, and one more pass brings those onto the nodes. The structures pull as before.
 """
-function _sweep_by!(loss::L, force, buffer, own, S::AbstractArray{T}, M, u, gs, gm, gu, A, w::NTuple{C,T}, focus; slope=true) where {L,T,C}
-    value, share = _sweep!(force, buffer, own, S, M, u, gs, gm, gu, A, ntuple(c -> c == 1 ? zero(T) : w[c], Val(C)), focus)
+function _sweep_by!(
+    loss::L,
+    force,
+    buffer,
+    own,
+    S::AbstractArray{T},
+    M,
+    u,
+    gs,
+    gm,
+    gu,
+    A,
+    w::NTuple{C, T},
+    focus;
+    slope = true,
+) where {L, T, C}
+    value, share = _sweep!(
+        force,
+        buffer,
+        own,
+        S,
+        M,
+        u,
+        gs,
+        gm,
+        gu,
+        A,
+        ntuple(c -> c == 1 ? zero(T) : w[c], Val(C)),
+        focus,
+    )
     B, to_nodes, step = _maps(T, gs, gm, gu, A)
     ns, nm, nu, nf = gs.n, gm.n, gu.n, length(force)
     moved, still = _new(S, T, ns..., 1, 1), _new(S, T, ns..., 1, 1)
@@ -316,7 +452,17 @@ function _sweep_by!(loss::L, force, buffer, own, S::AbstractArray{T}, M, u, gs, 
         _, dx, dy, dz = _value_and_slopes(M, nm, q, Val(C))
         t = w[1] * @inbounds d[idx]
         gx, gy, gz = t * dx[1], t * dy[1], t * dz[1]
-        _spread!(mode, f, nu, p, (B[1] * gx + B[5] * gy + B[9] * gz, B[2] * gx + B[6] * gy + B[10] * gz, B[3] * gx + B[7] * gy + B[11] * gz))
+        _spread!(
+            mode,
+            f,
+            nu,
+            p,
+            (
+                B[1] * gx + B[5] * gy + B[9] * gz,
+                B[2] * gx + B[6] * gy + B[10] * gz,
+                B[3] * gx + B[7] * gy + B[11] * gz,
+            ),
+        )
         return nothing
     end
     force .+= reshape(view(buffer, 1:nf), size(force))
@@ -348,14 +494,14 @@ at `A * (x + φ(x))` in the moving scan, with `φ` the motion on the nodes.
 Use it with [`transform_points`](@ref), [`transform_image`](@ref), [`transform_labels`](@ref), [`volume_change`](@ref).
 """
 struct AnatomyRegistration{T}
-    A::Matrix{Float64}              # static mm -> moving mm, 4 x 4, after the motion
+    A::Matrix{Float64} # static mm -> moving mm, 4 x 4, after the motion
     grid::_Grid{T}
-    velocity::Array{T,4}            # (3, nodes...), in nodes
-    forward::Array{T,4}             # φ, mm
-    inverse::Array{T,4}             # its inverse, mm
+    velocity::Array{T, 4}           # (3, nodes...), in nodes
+    forward::Array{T, 4}            # φ, mm
+    inverse::Array{T, 4}            # its inverse, mm
     losses::Vector{Vector{Float64}} # per level
-    seconds::Dict{Symbol,Float64}
-    moving::_Grid{T}                # the voxels of the two scans
+    seconds::Dict{Symbol, Float64}
+    moving::_Grid{T} # the voxels of the two scans
     static::_Grid{T}
 end
 
@@ -367,8 +513,16 @@ The same motion the other way: what was `static` is now `moving`. One registrati
 function Base.inv(reg::AnatomyRegistration{T}) where {T}
     g, A, B = reg.grid, reg.A, inv(reg.A)
     R = A[1:3, 1:3]
-    corners = [A * [ntuple(d -> c[d] == 1 ? g.first[d] : _last(g)[d], 3)..., 1] for c in CartesianIndices((2, 2, 2))]
-    to = _grid(Tuple(minimum(q -> q[d], corners) for d in 1:3), Tuple(maximum(q -> q[d], corners) for d in 1:3), g.mm[1] / 2, T)      # finer nodes, so that little is lost
+    corners = [
+        A * [ntuple(d -> c[d] == 1 ? g.first[d] : _last(g)[d], 3)..., 1]
+        for c in CartesianIndices((2, 2, 2))
+    ]
+    to = _grid(
+        Tuple(minimum(q -> q[d], corners) for d in 1:3),
+        Tuple(maximum(q -> q[d], corners) for d in 1:3),
+        g.mm[1] / 2,
+        T,
+    ) # finer nodes, so that little is lost
     velocity, forward, inverse = ntuple(_ -> Array{T}(undef, 3, to.n...), 3)
     Threads.@threads for c in CartesianIndices(to.n)
         x = (B * [(to.first .+ (Tuple(c) .- 1) .* to.mm)..., 1])[1:3]
@@ -376,11 +530,21 @@ function Base.inv(reg::AnatomyRegistration{T}) where {T}
         forward[:, c] = R * collect(_displaced(reg.inverse, g, x))
         inverse[:, c] = R * collect(_displaced(reg.forward, g, x))
     end
-    return AnatomyRegistration{T}(B, to, velocity, forward, inverse, reg.losses, reg.seconds, reg.static, reg.moving)
+    return AnatomyRegistration{T}(
+        B,
+        to,
+        velocity,
+        forward,
+        inverse,
+        reg.losses,
+        reg.seconds,
+        reg.static,
+        reg.moving,
+    )
 end
 
 # (3 x n) mm points moved by a field on the nodes, held at the edge
-function _displaced(f::Array{T,4}, g::_Grid{T}, x::AbstractVector) where {T}
+function _displaced(f::Array{T, 4}, g::_Grid{T}, x::AbstractVector) where {T}
     p = ntuple(d -> clamp((T(x[d]) - g.first[d]) / g.mm[d], zero(T), T(g.n[d] - 1)), 3)
     return _value(f, g.n, p, Val(3))
 end
@@ -391,7 +555,11 @@ end
 Carry points (3 x n, mm) from the moving scan to the static one, or back with `direction=:static_to_moving`. The way from moving to
 static solves for the exact inverse of the motion the images are warped with, so the two directions agree.
 """
-function transform_points(reg::AnatomyRegistration, points::AbstractMatrix; direction::Symbol=:moving_to_static)
+function transform_points(
+    reg::AnatomyRegistration,
+    points::AbstractMatrix;
+    direction::Symbol = :moving_to_static,
+)
     out = Matrix{Float64}(undef, size(points))
     R, t = reg.A[1:3, 1:3], reg.A[1:3, 4]
     if direction === :static_to_moving
@@ -407,7 +575,7 @@ function transform_points(reg::AnatomyRegistration, points::AbstractMatrix; dire
             for _ in 1:20
                 step = z .- x .- _displaced(reg.forward, reg.grid, x)
                 x = x .+ step
-                maximum(abs, step) < 1e-4 && break
+                maximum(abs, step) < 1.0e-4 && break
             end
             out[:, i] = x
         end
@@ -418,7 +586,9 @@ function transform_points(reg::AnatomyRegistration, points::AbstractMatrix; dire
 end
 
 # the label that fills most of the voxel, from the corners read at every place and their weights
-@inline function _most_common(got::NTuple{M,Tuple{NTuple{8,E},NTuple{8,T}}}) where {M,E,T}
+@inline function _most_common(
+    got::NTuple{M, Tuple{NTuple{8, E}, NTuple{8, T}}},
+) where {M, E, T}
     first_ = got[1][1][1]
     all(g -> all(==(first_), g[1]), got) && return first_
     best, most = first_, zero(T)
@@ -435,15 +605,17 @@ end
     return best
 end
 
-@inline _as(::Type{E}, x) where {E<:Integer} = unsafe_trunc(E, round(x))
+@inline _as(::Type{E}, x) where {E <: Integer} = unsafe_trunc(E, round(x))
 @inline _as(::Type{E}, x) where {E} = E(x)
 
 # the weighted sum of the corners that hold a number, and their weight: a map that ends (NaN) keeps its own values up to its edge
-@inline function _present(a, n, h::NTuple{3,T}) where {T}
+@inline function _present(a, n, h::NTuple{3, T}) where {T}
     (i, j, k), f = _corners(n, h)
     total, weight = zero(T), zero(T)
     for e3 in 0:1, e2 in 0:1, e1 in 0:1
-        w = (e1 == 0 ? 1 - f[1] : f[1]) * (e2 == 0 ? 1 - f[2] : f[2]) * (e3 == 0 ? 1 - f[3] : f[3])
+        w = (e1 == 0 ? 1 - f[1] : f[1]) *
+            (e2 == 0 ? 1 - f[2] : f[2]) *
+            (e3 == 0 ? 1 - f[3] : f[3])
         v = T(@inbounds a[i + e1 + n[1] * (j + e2 + n[2] * (k + e3)) + 1])
         there = !isnan(v)
         total += ifelse(there, w * v, zero(T))
@@ -451,22 +623,65 @@ end
     end
     return total, weight
 end
-@inline function _mean_present(::Type{E}, got::NTuple{M,Tuple{T,T}}) where {E,M,T}
+@inline function _mean_present(::Type{E}, got::NTuple{M, Tuple{T, T}}) where {E, M, T}
     total, weight = sum(first, got), sum(last, got)
     return weight >= T(0.499) * M ? _as(E, total / weight) : _as(E, T(NaN))
 end
 
 # The static voxels as means (or votes) over their own extent: `sub` places per axis, as many as the moving voxels are finer.
-function _warp(reg::AnatomyRegistration, a::AbstractArray{E,3}, spacing, origin, to_size, to_spacing, to_origin, outside, labels::Bool) where {E}
+function _warp(
+    reg::AnatomyRegistration,
+    a::AbstractArray{E, 3},
+    spacing,
+    origin,
+    to_size,
+    to_spacing,
+    to_origin,
+    outside,
+    labels::Bool,
+) where {E}
     sub = ntuple(d -> clamp(round(Int, to_spacing[d] / spacing[d]), 1, 4), 3)
     f = _new(a, Float32, size(reg.forward))
     copyto!(f, Float32.(reg.forward))
-    return _warp!(_new(a, to_size), Float32, reg, f, a, spacing, origin, to_spacing, to_origin, E(outside), Val(labels), Val(sub), Val(prod(sub)))
+    return _warp!(
+        _new(a, to_size),
+        Float32,
+        reg,
+        f,
+        a,
+        spacing,
+        origin,
+        to_spacing,
+        to_origin,
+        E(outside),
+        Val(labels),
+        Val(sub),
+        Val(prod(sub)),
+    )
 end
-function _warp!(out, ::Type{T}, reg, f, a::AbstractArray{E,3}, spacing, origin, to_spacing, to_origin, miss::E, ::Val{L}, ::Val{Sub}, ::Val{M}) where {T,E,L,Sub,M}
+function _warp!(
+    out,
+    ::Type{T},
+    reg,
+    f,
+    a::AbstractArray{E, 3},
+    spacing,
+    origin,
+    to_spacing,
+    to_origin,
+    miss::E,
+    ::Val{L},
+    ::Val{Sub},
+    ::Val{M},
+) where {T, E, L, Sub, M}
     gu, n, nt = reg.grid, size(a), size(out)
     A = ntuple(e -> T(reg.A[(e - 1) ÷ 4 + 1, (e - 1) % 4 + 1]), 12)
-    ts, to, s, o, ufirst, umm = T.(to_spacing), T.(to_origin), T.(spacing), T.(origin), T.(gu.first), T.(gu.mm)
+    ts, to, s, o, ufirst, umm = T.(to_spacing),
+        T.(to_origin),
+        T.(spacing),
+        T.(origin),
+        T.(gu.first),
+        T.(gu.mm)
     nu = gu.n
     _each(length(out), out) do idx
         v = T.(_ijk(idx, nt[1], nt[2]))
@@ -474,16 +689,37 @@ function _warp!(out, ::Type{T}, reg, f, a::AbstractArray{E,3}, spacing, origin, 
             at = _ijk(m, Sub[1], Sub[2])
             x = to .+ (v .+ (T.(at) .+ T(0.5)) ./ T.(Sub) .- T(0.5)) .* ts
             z = x .+ _value(f, nu, _held((x .- ufirst) ./ umm, nu, T), Val(3))
-            y = (A[1] * z[1] + A[2] * z[2] + A[3] * z[3] + A[4], A[5] * z[1] + A[6] * z[2] + A[7] * z[3] + A[8], A[9] * z[1] + A[10] * z[2] + A[11] * z[3] + A[12])
+            y = (
+                A[1] * z[1] + A[2] * z[2] + A[3] * z[3] + A[4],
+                A[5] * z[1] + A[6] * z[2] + A[7] * z[3] + A[8],
+                A[9] * z[1] + A[10] * z[2] + A[11] * z[3] + A[12],
+            )
             q = (y .- o) ./ s
             inside = all(map((p, k) -> p >= -T(0.5) && p <= k - T(0.5), q, n))
             h = _held(q, n, T)
             if L
                 (i, j, k), (fx, fy, fz) = _corners(n, h)
-                ntuple(e -> inside ? @inbounds(a[i + (e - 1) % 2 + n[1] * (j + ((e - 1) ÷ 2) % 2 + n[2] * (k + (e - 1) ÷ 4)) + 1]) : miss, Val(8)),
-                ntuple(e -> (isodd(e) ? 1 - fx : fx) * (((e - 1) ÷ 2) % 2 == 0 ? 1 - fy : fy) * (e <= 4 ? 1 - fz : fz), Val(8))
+                ntuple(
+                    e -> inside ?
+                        @inbounds(a[
+                            i +
+                                (e - 1) % 2 +
+                                n[1] * (j + ((e - 1) ÷ 2) % 2 + n[2] * (k + (e - 1) ÷ 4)) +
+                                1,
+                        ]) :
+                        miss,
+                    Val(8),
+                ),
+                    ntuple(
+                        e -> (isodd(e) ? 1 - fx : fx) *
+                            (((e - 1) ÷ 2) % 2 == 0 ? 1 - fy : fy) *
+                            (e <= 4 ? 1 - fz : fz),
+                        Val(8),
+                    )
             else
-                inside ? _present(a, n, h) : (isnan(miss) ? (zero(T), zero(T)) : (T(miss), one(T)))
+                inside ?
+                    _present(a, n, h) :
+                    (isnan(miss) ? (zero(T), zero(T)) : (T(miss), one(T)))
             end
         end
         @inbounds out[idx] = L ? _most_common(got) : _mean_present(E, got)
@@ -492,15 +728,35 @@ function _warp!(out, ::Type{T}, reg, f, a::AbstractArray{E,3}, spacing, origin, 
 end
 
 # every static voxel takes the one moving voxel nearest to its middle
-function _warp_nearest!(out, ::Type{T}, reg, f, a::AbstractArray{E,3}, spacing, origin, to_spacing, to_origin, miss::E) where {T,E}
+function _warp_nearest!(
+    out,
+    ::Type{T},
+    reg,
+    f,
+    a::AbstractArray{E, 3},
+    spacing,
+    origin,
+    to_spacing,
+    to_origin,
+    miss::E,
+) where {T, E}
     gu, n, nt = reg.grid, size(a), size(out)
     A = ntuple(e -> T(reg.A[(e - 1) ÷ 4 + 1, (e - 1) % 4 + 1]), 12)
-    ts, to, s, o, ufirst, umm = T.(to_spacing), T.(to_origin), T.(spacing), T.(origin), T.(gu.first), T.(gu.mm)
+    ts, to, s, o, ufirst, umm = T.(to_spacing),
+        T.(to_origin),
+        T.(spacing),
+        T.(origin),
+        T.(gu.first),
+        T.(gu.mm)
     nu = gu.n
     _each(length(out), out) do idx
         x = to .+ T.(_ijk(idx, nt[1], nt[2])) .* ts
         z = x .+ _value(f, nu, _held((x .- ufirst) ./ umm, nu, T), Val(3))
-        y = (A[1] * z[1] + A[2] * z[2] + A[3] * z[3] + A[4], A[5] * z[1] + A[6] * z[2] + A[7] * z[3] + A[8], A[9] * z[1] + A[10] * z[2] + A[11] * z[3] + A[12])
+        y = (
+            A[1] * z[1] + A[2] * z[2] + A[3] * z[3] + A[4],
+            A[5] * z[1] + A[6] * z[2] + A[7] * z[3] + A[8],
+            A[9] * z[1] + A[10] * z[2] + A[11] * z[3] + A[12],
+        )
         q = (y .- o) ./ s
         inside = all(map((p, k) -> p >= -T(0.5) && p <= k - T(0.5), q, n))
         i, j, k = map((p, m) -> clamp(unsafe_trunc(Int, floor(p + T(0.5))), 0, m - 1), q, n)
@@ -524,15 +780,47 @@ such as blood flow: an (X, Y, Z) array or a [`PhysicalImage`](@ref). Returns an 
 Moving a scan can change its calcium score, its noise, and its peaks. To measure, carry the labels with [`transform_labels`](@ref) and
 measure on the scan itself.
 """
-function transform_image(reg::AnatomyRegistration, image::AbstractArray{<:Real,3}; interpolation::Symbol=:linear, outside=-1000)
-    interpolation in (:linear, :nearest) || throw(ArgumentError("interpolation must be :linear or :nearest"))
+function transform_image(
+    reg::AnatomyRegistration,
+    image::AbstractArray{<:Real, 3};
+    interpolation::Symbol = :linear,
+    outside = -1000,
+)
+    interpolation in (:linear, :nearest) ||
+        throw(ArgumentError("interpolation must be :linear or :nearest"))
     m, s = reg.moving, reg.static
-    size(image) == m.n || throw(ArgumentError("the image must have the voxels of the moving scan, $(m.n)"))
-    interpolation === :linear && return _warp(reg, image, m.mm, m.first, s.n, s.mm, s.first, outside, false)
+    size(image) == m.n ||
+        throw(ArgumentError("the image must have the voxels of the moving scan, $(m.n)"))
+    interpolation === :linear && return _warp(
+        reg,
+        image,
+        m.mm,
+        m.first,
+        s.n,
+        s.mm,
+        s.first,
+        outside,
+        false,
+    )
     f = copyto!(_new(image, Float32, size(reg.forward)), Float32.(reg.forward))
-    return _warp_nearest!(_new(image, s.n), Float32, reg, f, image, m.mm, m.first, s.mm, s.first, eltype(image)(outside))
+    return _warp_nearest!(
+        _new(image, s.n),
+        Float32,
+        reg,
+        f,
+        image,
+        m.mm,
+        m.first,
+        s.mm,
+        s.first,
+        eltype(image)(outside),
+    )
 end
-transform_image(reg::AnatomyRegistration, image::PhysicalImage{<:Any,5}; kw...) = transform_image(reg, reshape(image.data, spatial_size(image)); kw...)
+transform_image(
+    reg::AnatomyRegistration,
+    image::PhysicalImage{<:Any, 5};
+    kw...,
+) = transform_image(reg, reshape(image.data, spatial_size(image)); kw...)
 
 """
     transform_labels(reg, labels; outside=0)
@@ -540,9 +828,14 @@ transform_image(reg::AnatomyRegistration, image::PhysicalImage{<:Any,5}; kw...) 
 A label map on the voxels of the moving scan carried onto those of the static one. Every static voxel takes the label that fills most
 of it, so a thick slice is not judged by its middle alone, and every value stays one of the labels.
 """
-function transform_labels(reg::AnatomyRegistration, labels::AbstractArray{<:Integer,3}; outside=0)
+function transform_labels(
+    reg::AnatomyRegistration,
+    labels::AbstractArray{<:Integer, 3};
+    outside = 0,
+)
     m, s = reg.moving, reg.static
-    size(labels) == m.n || throw(ArgumentError("the labels must have the voxels of the moving scan, $(m.n)"))
+    size(labels) == m.n ||
+        throw(ArgumentError("the labels must have the voxels of the moving scan, $(m.n)"))
     return _warp(reg, labels, m.mm, m.first, s.n, s.mm, s.first, outside, true)
 end
 
@@ -562,7 +855,9 @@ function volume_change(reg::AnatomyRegistration{T}) where {T}
             (f[c, b...] - f[c, a...]) / ((b[d] - a[d]) * h[d]) + (c == d)
         end
         J = ntuple(e -> slope((e - 1) % 3 + 1, (e - 1) ÷ 3 + 1), 9)
-        out[i, j, k] = J[1] * (J[5] * J[9] - J[6] * J[8]) - J[4] * (J[2] * J[9] - J[3] * J[8]) + J[7] * (J[2] * J[6] - J[3] * J[5])
+        out[i, j, k] = J[1] * (J[5] * J[9] - J[6] * J[8]) -
+            J[4] * (J[2] * J[9] - J[3] * J[8]) +
+            J[7] * (J[2] * J[6] - J[3] * J[5])
     end
     return out
 end
@@ -600,32 +895,57 @@ Two ways to use it:
 - `tolerance=1e-3`: a level ends when the loss fell by less than this share over 10 iterations.
 """
 function register_anatomy(
-    moving::PhysicalImage{T,5}, static::PhysicalImage{T,5};
-    moving_labels=nothing, static_labels=nothing,
-    structures=nothing,
-    around=nothing, around_mm=15, around_weight=4,
-    window=(-150, 60),
-    levels_mm=moving_labels === nothing ? (8, 4, 2, 1) : (4, 2, 1),
-    iterations=moving_labels === nothing ? (80, 60, 60, 30) : (60, 60, 30),
-    smooth_mm=moving_labels === nothing ? (16, 10, 7, 5) : (10, 7, 5),
-    label_weight=moving_labels === nothing ? map(_ -> 0, levels_mm) : (1, 0.5, 0.1), image_weight=map(_ -> 1, levels_mm),
-    node_mm=5, squarings::Int=6,
-    affine_levels_mm=(6, 3), affine_iterations=(80, 40),
-    margin_mm=15, roughness=0.02, step_mm=0.8, floor_share=1, tolerance=1e-3,
-    every=3, loss=nothing, verbose::Bool=false,
+    moving::PhysicalImage{T, 5},
+    static::PhysicalImage{T, 5};
+    moving_labels = nothing,
+    static_labels = nothing,
+    structures = nothing,
+    around = nothing,
+    around_mm = 15,
+    around_weight = 4,
+    window = (-150, 60),
+    levels_mm = moving_labels === nothing ? (8, 4, 2, 1) : (4, 2, 1),
+    iterations = moving_labels === nothing ? (80, 60, 60, 30) : (60, 60, 30),
+    smooth_mm = moving_labels === nothing ? (16, 10, 7, 5) : (10, 7, 5),
+    label_weight = moving_labels === nothing ? map(_ -> 0, levels_mm) : (1, 0.5, 0.1),
+    image_weight = map(_ -> 1, levels_mm),
+    node_mm = 5,
+    squarings::Int = 6,
+    affine_levels_mm = (6, 3),
+    affine_iterations = (80, 40),
+    margin_mm = 15,
+    roughness = 0.02,
+    step_mm = 0.8,
+    floor_share = 1,
+    tolerance = 1.0e-3,
+    every = 3,
+    loss = nothing,
+    verbose::Bool = false,
 ) where {T}
     t0 = time()
-    size(moving.data, 4) == size(moving.data, 5) == size(static.data, 4) == size(static.data, 5) == 1 || throw(ArgumentError("one channel and one batch"))
-    (moving_labels === nothing) == (static_labels === nothing) || throw(ArgumentError("give both label maps or neither"))
+    size(moving.data, 4) ==
+        size(moving.data, 5) ==
+        size(static.data, 4) ==
+        size(static.data, 5) ==
+        1 ||
+        throw(ArgumentError("one channel and one batch"))
+    (moving_labels === nothing) == (static_labels === nothing) ||
+        throw(ArgumentError("give both label maps or neither"))
     masks = moving_labels !== nothing
-    img_m, img_s = reshape(moving.data, spatial_size(moving)), reshape(static.data, spatial_size(static))
-    full_m, full_s = _Grid{T}(size(img_m), moving.spacing, moving.origin), _Grid{T}(size(img_s), static.spacing, static.origin)
+    img_m, img_s = reshape(moving.data, spatial_size(moving)),
+        reshape(static.data, spatial_size(static))
+    full_m, full_s = _Grid{T}(size(img_m), moving.spacing, moving.origin),
+        _Grid{T}(size(img_s), static.spacing, static.origin)
     names = Int[]
     table = nothing
     if masks
-        size(moving_labels) == size(img_m) && size(static_labels) == size(img_s) || throw(ArgumentError("a label map must have the voxels of its scan"))
-        all(l -> minimum(l) >= 0 && maximum(l) <= 255, (moving_labels, static_labels)) || throw(ArgumentError("labels must lie between 0 and 255"))
-        names = structures === nothing ? _shared_labels(moving_labels, static_labels) : collect(Int, structures)
+        size(moving_labels) == size(img_m) && size(static_labels) == size(img_s) ||
+            throw(ArgumentError("a label map must have the voxels of its scan"))
+        all(l -> minimum(l) >= 0 && maximum(l) <= 255, (moving_labels, static_labels)) ||
+            throw(ArgumentError("labels must lie between 0 and 255"))
+        names = structures === nothing ?
+            _shared_labels(moving_labels, static_labels) :
+            collect(Int, structures)
         isempty(names) && throw(ArgumentError("the label maps share no structure"))
         host = zeros(UInt8, 256)
         for (c, l) in enumerate(names)
@@ -634,14 +954,51 @@ function register_anatomy(
         table = _new(img_m, UInt8, 256)
         copyto!(table, host)
     end
-    return _register_anatomy(img_m, img_s, moving_labels, static_labels, table, Val(length(names) + 1), full_m, full_s, t0;
-        around, around_mm, around_weight, window, levels_mm, iterations, node_mm, smooth_mm, squarings, label_weight, image_weight,
-        affine_levels_mm, affine_iterations, margin_mm, roughness, step_mm, floor_share, tolerance, every, loss, verbose)
+    return _register_anatomy(
+        img_m,
+        img_s,
+        moving_labels,
+        static_labels,
+        table,
+        Val(length(names) + 1),
+        full_m,
+        full_s,
+        t0;
+        around,
+        around_mm,
+        around_weight,
+        window,
+        levels_mm,
+        iterations,
+        node_mm,
+        smooth_mm,
+        squarings,
+        label_weight,
+        image_weight,
+        affine_levels_mm,
+        affine_iterations,
+        margin_mm,
+        roughness,
+        step_mm,
+        floor_share,
+        tolerance,
+        every,
+        loss,
+        verbose,
+    )
 end
 
 # scans of different number types
-_single(p::PhysicalImage) = PhysicalImage(Float32.(p.data); spacing=p.spacing, origin=p.origin)
-register_anatomy(moving::PhysicalImage{<:Any,5}, static::PhysicalImage{<:Any,5}; kw...) = register_anatomy(_single(moving), _single(static); kw...)
+_single(p::PhysicalImage) = PhysicalImage(
+    Float32.(p.data);
+    spacing = p.spacing,
+    origin = p.origin,
+)
+register_anatomy(
+    moving::PhysicalImage{<:Any, 5},
+    static::PhysicalImage{<:Any, 5};
+    kw...,
+) = register_anatomy(_single(moving), _single(static); kw...)
 
 function _label_counts(l)
     counts = zeros(Int, 256)
@@ -667,17 +1024,48 @@ function _centres(L, g::_Grid)
         s[3, c] += w * (g.first[3] + (k - 1) * g.mm[3])
         s[4, c] += w
     end
-    return s[1:3, 2:C] ./ max.(s[4:4, 2:C], 1e-6), s[4, 2:C]
+    return s[1:3, 2:C] ./ max.(s[4:4, 2:C], 1.0e-6), s[4, 2:C]
 end
 
-function _register_anatomy(img_m, img_s, lab_m, lab_s, table, vc::Val{C}, full_m::_Grid{T}, full_s::_Grid{T}, t0; around, around_mm, around_weight, window,
-        levels_mm, iterations, node_mm, smooth_mm, squarings, label_weight, image_weight, affine_levels_mm, affine_iterations, margin_mm, roughness,
-        step_mm, floor_share, tolerance, every, loss, verbose) where {T,C}
+function _register_anatomy(
+    img_m,
+    img_s,
+    lab_m,
+    lab_s,
+    table,
+    vc::Val{C},
+    full_m::_Grid{T},
+    full_s::_Grid{T},
+    t0;
+    around,
+    around_mm,
+    around_weight,
+    window,
+    levels_mm,
+    iterations,
+    node_mm,
+    smooth_mm,
+    squarings,
+    label_weight,
+    image_weight,
+    affine_levels_mm,
+    affine_iterations,
+    margin_mm,
+    roughness,
+    step_mm,
+    floor_share,
+    tolerance,
+    every,
+    loss,
+    verbose,
+) where {T, C}
     masks = C > 1
-    seconds = Dict{Symbol,Float64}()
+    seconds = Dict{Symbol, Float64}()
     weights(l, i) = ntuple(c -> c == 1 ? T(i) : T(l), Val(C))
     level(img, lab, g, to) = _level(img, lab, table, vc, g, to, window)
-    sweep!(args...; slope=true, kw...) = loss === nothing ? _sweep!(args...; kw...) : _sweep_by!(loss, args...; slope)
+    sweep!(args...; slope = true, kw...) = loss === nothing ?
+        _sweep!(args...; kw...) :
+        _sweep_by!(loss, args...; slope)
 
     # ---- start: the centres of the structures, or the scanner's own coordinates
     mm = first(affine_levels_mm)
@@ -693,14 +1081,19 @@ function _register_anatomy(img_m, img_s, lab_m, lab_s, table, vc::Val{C}, full_m
         w ./= sum(w)
         A[1:3, 4] = pm * w - ps * w
         a = Array(S)
-        inside = findall(>(0.3), dropdims(sum(@view(a[2:C, :, :, :]); dims=1); dims=1))
+        inside = findall(>(0.3), dropdims(sum(@view(a[2:C, :, :, :]); dims = 1); dims = 1))
         lo, hi = Tuple(minimum(inside)), Tuple(maximum(inside))
-        box = (T.(max.(full_s.first, gs.first .+ (lo .- 1) .* gs.mm .- margin_mm)), T.(min.(_last(full_s), gs.first .+ (hi .- 1) .* gs.mm .+ margin_mm)))
+        box = (
+            T.(max.(full_s.first, gs.first .+ (lo .- 1) .* gs.mm .- margin_mm)),
+            T.(min.(_last(full_s), gs.first .+ (hi .- 1) .* gs.mm .+ margin_mm)),
+        )
     end
 
-    if !masks && any(max.(full_s.first, full_m.first) .>= min.(_last(full_s), _last(full_m)))
+    if !masks &&
+            any(max.(full_s.first, full_m.first) .>= min.(_last(full_s), _last(full_m)))
         @warn "The two scans do not overlap in mm, so the middles of the scans are the start. Check `spacing` and `origin`."
-        A[1:3, 4] .= ((full_m.first .+ _last(full_m)) .- (full_s.first .+ _last(full_s))) ./ 2
+        A[1:3, 4] .= ((full_m.first .+ _last(full_m)) .- (full_s.first .+ _last(full_s))) ./
+            2
     end
 
     # ---- the nodes, over the box and a little more
@@ -713,14 +1106,31 @@ function _register_anatomy(img_m, img_s, lab_m, lab_s, table, vc::Val{C}, full_m
 
     # ---- affine: a linear motion is exact on the nodes, so the same loop gives its force
     centre = collect(Float64, (box[1] .+ box[2]) ./ 2)
-    nodes = [d == 4 ? 1.0 : Float64(gu.first[d] + (Tuple(c)[d] - 1) * gu.mm[d]) - centre[d] for d in 1:4, c in vec(CartesianIndices(gu.n))]
-    P = [A[1:3, 1:3] (A[1:3, 1:3] * centre + A[1:3, 4])]       # z = P * [x - centre; 1]
-    pace = [fill(0.02, 3, 3) fill(1.0, 3)]                   # 1 mm at the centre, and 1 mm at 50 mm from it
+    nodes = [
+        d == 4 ? 1.0 : Float64(gu.first[d] + (Tuple(c)[d] - 1) * gu.mm[d]) - centre[d]
+        for d in 1:4, c in vec(CartesianIndices(gu.n))
+    ]
+    P = [A[1:3, 1:3] (A[1:3, 1:3] * centre + A[1:3, 4])] # z = P * [x - centre; 1]
+    pace = [fill(0.02, 3, 3) fill(1.0, 3)] # 1 mm at the centre, and 1 mm at 50 mm from it
     fill!(v, zero(T))
     losses = Vector{Float64}[]
     full(P) = [P[:, 1:3] (P[:, 4] - P[:, 1:3] * centre); 0 0 0 1]
     if !masks
-        P = _best_shift(sweep!, P, full, force, buffer, own, S, M, v, gs, gm, gu, weights(0, 1))
+        P = _best_shift(
+            sweep!,
+            P,
+            full,
+            force,
+            buffer,
+            own,
+            S,
+            M,
+            v,
+            gs,
+            gm,
+            gu,
+            weights(0, 1),
+        )
     end
     for (l, (mm, its)) in enumerate(zip(affine_levels_mm, affine_iterations))
         gs = _grid(box[1], box[2], mm, T)
@@ -733,22 +1143,44 @@ function _register_anatomy(img_m, img_s, lab_m, lab_s, table, vc::Val{C}, full_m
         history = Float64[]
         for it in 1:its
             A = full(P)
-            value, _ = sweep!(force, buffer, own, S, M, v, gs, gm, gu, A, weights(label_weight[1], image_weight[1]), nothing)
+            value, _ = sweep!(
+                force,
+                buffer,
+                own,
+                S,
+                M,
+                v,
+                gs,
+                gm,
+                gu,
+                A,
+                weights(label_weight[1], image_weight[1]),
+                nothing,
+            )
             push!(history, value)
             # the force is on x before A, in nodes: bring it to moving mm, then onto the 12 numbers
             g = (A[1:3, 1:3]' \ reshape(Float64.(Array(force)), 3, :) ./ gu.mm[1]) * nodes'
             g .*= pace
             m1 .= 0.8 .* m1 .+ 0.2 .* g
-            m2 .= 0.95 .* m2 .+ 0.05 .* g .^ 2
+            m2 .= 0.95 .* m2 .+ 0.05 .* g.^2
             rate = (l == 1 ? 1.0 : 0.3) * (1 + cospi(it / its)) / 2
-            P .-= rate .* pace .* (m1 ./ (1 - 0.8^it)) ./ (sqrt.(m2 ./ (1 - 0.95^it)) .+ 1e-12)
+            P .-= rate .*
+                pace .*
+                (m1 ./ (1 - 0.8^it)) ./
+                (sqrt.(m2 ./ (1 - 0.95^it)) .+ 1.0e-12)
             _flat(history, tolerance) && break
         end
         push!(losses, history)
     end
     A = full(P)
     seconds[:affine] = time() - t0
-    verbose && println("affine: ", round(seconds[:affine], digits=2), " s, loss ", round(last(last(losses)), digits=5))
+    verbose &&
+        println(
+            "affine: ",
+            round(seconds[:affine], digits = 2),
+            " s, loss ",
+            round(last(last(losses)), digits = 5),
+        )
 
     # ---- the motion of the heart
     m, s = zero_nodes(), zero_nodes()
@@ -758,7 +1190,9 @@ function _register_anatomy(img_m, img_s, lab_m, lab_s, table, vc::Val{C}, full_m
         gm = _grid(full_m.first, _last(full_m), mm, T)
         S, M = level(img_s, lab_s, full_s, gs), level(img_m, lab_m, full_m, gm)
         w = weights(label_weight[l], image_weight[l])
-        focus = around === nothing ? nothing : _focus(around, A, stages[end], gu, around_mm, around_weight)
+        focus = around === nothing ?
+            nothing :
+            _focus(around, A, stages[end], gu, around_mm, around_weight)
         sigma = smooth_mm[l] / node_mm
         r = max(1, ceil(Int, 2.5sigma))
         host = T[exp(-o^2 / (2sigma^2)) for o in -r:r]
@@ -769,27 +1203,71 @@ function _register_anatomy(img_m, img_s, lab_m, lab_s, table, vc::Val{C}, full_m
         for it in 1:its
             _smooth_nodes!(v, tmp, x, gu.n, kernel, r)
             u = _exponential!(stages, v, gu.n, 1)
-            value, _ = sweep!(force, buffer, own, S, M, u, gs, gm, gu, A, w, focus; every=l == length(levels_mm) ? every : 1, start=17it)
+            value, _ = sweep!(
+                force,
+                buffer,
+                own,
+                S,
+                M,
+                u,
+                gs,
+                gm,
+                gu,
+                A,
+                w,
+                focus;
+                every = l == length(levels_mm) ? every : 1,
+                start = 17it,
+            )
             push!(history, value)
             _∇exponential!(force, tmp, own_nodes, stages, gu.n, 1)
             _roughness!(force, v, gu.n, roughness)
             _smooth_nodes!(stages[1], tmp, force, gu.n, kernel, r)
-            _adam_nodes!(x, stages[1], m, s, it, step_mm / node_mm * (0.1 + 0.9 * (1 + cospi(it / its)) / 2), floor_share)
+            _adam_nodes!(
+                x,
+                stages[1],
+                m,
+                s,
+                it,
+                step_mm / node_mm * (0.1 + 0.9 * (1 + cospi(it / its)) / 2),
+                floor_share,
+            )
             _flat(history, tolerance) && break
         end
         _smooth_nodes!(v, tmp, x, gu.n, kernel, r)
         _exponential!(stages, v, gu.n, 1)
         push!(losses, history)
-        verbose && println("level ", mm, " mm: ", length(history), " iterations, loss ", round(first(history), digits=5), " -> ", round(last(history), digits=5))
+        verbose &&
+            println(
+                "level ",
+                mm,
+                " mm: ",
+                length(history),
+                " iterations, loss ",
+                round(first(history), digits = 5),
+                " -> ",
+                round(last(history), digits = 5),
+            )
     end
     forward = Array(stages[end]) .* T(node_mm)
     inverse = Array(_exponential!(stages, v, gu.n, -1)) .* T(node_mm)
     seconds[:motion] = time() - t0 - seconds[:affine]
-    return AnatomyRegistration{T}(A, gu, Array(v), forward, inverse, losses, seconds, full_m, full_s)
+    return AnatomyRegistration{T}(
+        A,
+        gu,
+        Array(v),
+        forward,
+        inverse,
+        losses,
+        seconds,
+        full_m,
+        full_s,
+    )
 end
 
 "The loss fell by less than the share `tolerance` over the last 10 iterations."
-_flat(h, tolerance) = length(h) > 20 && h[end - 10] - minimum(@view h[end-9:end]) < tolerance * h[end - 10]
+_flat(h, tolerance) = length(h) > 20 &&
+    h[end - 10] - minimum(@view h[end - 9:end]) < tolerance * h[end - 10]
 
 "The best start among shifts up to 30 mm, 10 mm apart, by the coarse images."
 function _best_shift(sweep!, P, full, force, buffer, own, S, M, v, gs, gm, gu, w)
@@ -797,7 +1275,21 @@ function _best_shift(sweep!, P, full, force, buffer, own, S, M, v, gs, gm, gu, w
     for dz in -30:10:30, dy in -20:10:20, dx in -20:10:20
         Q = copy(P)
         Q[:, 4] .+= (dx, dy, dz)
-        value, share = sweep!(force, buffer, own, S, M, v, gs, gm, gu, full(Q), w, nothing; slope=false)
+        value, share = sweep!(
+            force,
+            buffer,
+            own,
+            S,
+            M,
+            v,
+            gs,
+            gm,
+            gu,
+            full(Q),
+            w,
+            nothing;
+            slope = false,
+        )
         share > 0.4 || continue
         value < best && ((best, bestP) = (value, Q))
     end
@@ -810,7 +1302,7 @@ function _focus(points, A, u, gu::_Grid{T}, reach, more) where {T}
     f = Array(u) .* gu.mm[1]
     Ai = inv(A)
     r = ceil(Int, reach / gu.mm[1])
-    seen = Set{NTuple{3,Int}}()
+    seen = Set{NTuple{3, Int}}()
     for i in axes(points, 2)
         z = Ai[1:3, 1:3] * points[:, i] .+ Ai[1:3, 4]
         p = z
@@ -820,9 +1312,12 @@ function _focus(points, A, u, gu::_Grid{T}, reach, more) where {T}
         at = round.(Int, (Tuple(p) .- gu.first) ./ gu.mm)
         at in seen && continue
         push!(seen, at)
-        for k in max(0, at[3] - r):min(gu.n[3] - 1, at[3] + r), j in max(0, at[2] - r):min(gu.n[2] - 1, at[2] + r), i in max(0, at[1] - r):min(gu.n[1] - 1, at[1] + r)
+        for k in max(0, at[3] - r):min(gu.n[3] - 1, at[3] + r), j in max(0, at[2] - r):min(
+                    gu.n[2] - 1,
+                    at[2] + r,
+                ), i in max(0, at[1] - r):min(gu.n[1] - 1, at[1] + r)
             d = sqrt(T((i - at[1])^2 + (j - at[2])^2 + (k - at[3])^2)) * gu.mm[1] / T(reach)
-            d < 1 && (host[i+1, j+1, k+1] = max(host[i+1, j+1, k+1], 1 - d))
+            d < 1 && (host[i + 1, j + 1, k + 1] = max(host[i + 1, j + 1, k + 1], 1 - d))
         end
     end
     out = _new(u, T, gu.n)

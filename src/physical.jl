@@ -45,10 +45,10 @@ For cardiac CT with 3mm static and 0.5mm moving:
 - Without spacing: 10 voxels = same displacement (WRONG!)
 - With spacing: 10 voxels in 3mm = 30mm, 10 voxels in 0.5mm = 5mm (CORRECT!)
 """
-struct PhysicalImage{T, N, A<:AbstractArray{T,N}}
+struct PhysicalImage{T, N, A <: AbstractArray{T, N}}
     data::A
-    spacing::NTuple{3, T}  # Always 3D spacing (2D images use sz=1)
-    origin::NTuple{3, T}   # Always 3D origin (2D images use oz=0)
+    spacing::NTuple{3, T} # Always 3D spacing (2D images use sz=1)
+    origin::NTuple{3, T}  # Always 3D origin (2D images use oz=0)
 end
 
 # ============================================================================
@@ -61,10 +61,10 @@ end
 Create a 2D PhysicalImage (X, Y, C, N) with given spacing.
 """
 function PhysicalImage(
-    data::AbstractArray{T,4};
-    spacing::NTuple{2,<:Real}=(one(T), one(T)),
-    origin::NTuple{2,<:Real}=(zero(T), zero(T))
-) where T
+    data::AbstractArray{T, 4};
+    spacing::NTuple{2, <:Real} = (one(T), one(T)),
+    origin::NTuple{2, <:Real} = (zero(T), zero(T)),
+) where {T}
     _check_spacing(spacing)
     spacing_3d = (T(spacing[1]), T(spacing[2]), one(T))
     origin_3d = (T(origin[1]), T(origin[2]), zero(T))
@@ -77,10 +77,10 @@ end
 Create a 3D PhysicalImage (X, Y, Z, C, N) with given spacing.
 """
 function PhysicalImage(
-    data::AbstractArray{T,5};
-    spacing::NTuple{3,<:Real}=(one(T), one(T), one(T)),
-    origin::NTuple{3,<:Real}=(zero(T), zero(T), zero(T))
-) where T
+    data::AbstractArray{T, 5};
+    spacing::NTuple{3, <:Real} = (one(T), one(T), one(T)),
+    origin::NTuple{3, <:Real} = (zero(T), zero(T), zero(T)),
+) where {T}
     _check_spacing(spacing)
     spacing_t = (T(spacing[1]), T(spacing[2]), T(spacing[3]))
     origin_t = (T(origin[1]), T(origin[2]), T(origin[3]))
@@ -92,13 +92,23 @@ end
 
 A plain volume (X, Y, Z): one channel, one batch. The data is reshaped to (X, Y, Z, 1, 1), not copied.
 """
-PhysicalImage(data::AbstractArray{T,3}; kw...) where {T} = PhysicalImage(reshape(data, size(data)..., 1, 1); kw...)
+PhysicalImage(data::AbstractArray{T, 3}; kw...) where {T} = PhysicalImage(
+    reshape(data, size(data)..., 1, 1);
+    kw...,
+)
 
 # CT numbers are often stored as integers. Spacing and origin share the element type, so an Int16 scan would round 0.5 mm.
-PhysicalImage(data::AbstractArray{<:Integer,4}; kw...) = PhysicalImage(Float32.(data); kw...)
-PhysicalImage(data::AbstractArray{<:Integer,5}; kw...) = PhysicalImage(Float32.(data); kw...)
+PhysicalImage(data::AbstractArray{<:Integer, 4}; kw...) = PhysicalImage(
+    Float32.(data);
+    kw...,
+)
+PhysicalImage(data::AbstractArray{<:Integer, 5}; kw...) = PhysicalImage(
+    Float32.(data);
+    kw...,
+)
 
-_check_spacing(s) = all(x -> isfinite(x) && x > 0, s) || throw(ArgumentError("spacing must be positive, in mm: $s"))
+_check_spacing(s) = all(x -> isfinite(x) && x > 0, s) ||
+    throw(ArgumentError("spacing must be positive, in mm: $s"))
 
 # ============================================================================
 # Basic Accessors and Properties
@@ -108,7 +118,7 @@ _check_spacing(s) = all(x -> isfinite(x) && x > 0, s) || throw(ArgumentError("sp
 Base.parent(img::PhysicalImage) = img.data
 
 """Get array element type."""
-Base.eltype(::PhysicalImage{T}) where T = T
+Base.eltype(::PhysicalImage{T}) where {T} = T
 
 """Get array size."""
 Base.size(img::PhysicalImage) = size(img.data)
@@ -118,24 +128,24 @@ Base.size(img::PhysicalImage, d::Int) = size(img.data, d)
 Base.ndims(img::PhysicalImage) = ndims(img.data)
 
 """Check if 3D (5-dimensional array) or 2D (4-dimensional array)."""
-is_3d(img::PhysicalImage{T, 5}) where T = true
-is_3d(img::PhysicalImage{T, 4}) where T = false
+is_3d(img::PhysicalImage{T, 5}) where {T} = true
+is_3d(img::PhysicalImage{T, 4}) where {T} = false
 
 """Get spatial dimensions (excluding channel and batch)."""
-function spatial_size(img::PhysicalImage{T, 4}) where T
+function spatial_size(img::PhysicalImage{T, 4}) where {T}
     return (size(img.data, 1), size(img.data, 2))
 end
 
-function spatial_size(img::PhysicalImage{T, 5}) where T
+function spatial_size(img::PhysicalImage{T, 5}) where {T}
     return (size(img.data, 1), size(img.data, 2), size(img.data, 3))
 end
 
 """Get spatial spacing (excluding channel and batch dimensions)."""
-function spatial_spacing(img::PhysicalImage{T, 4}) where T
+function spatial_spacing(img::PhysicalImage{T, 4}) where {T}
     return (img.spacing[1], img.spacing[2])
 end
 
-function spatial_spacing(img::PhysicalImage{T, 5}) where T
+function spatial_spacing(img::PhysicalImage{T, 5}) where {T}
     return img.spacing
 end
 
@@ -144,13 +154,13 @@ end
 
 Get the physical extent (size in mm) of the image.
 """
-function physical_extent(img::PhysicalImage{T, 4}) where T
+function physical_extent(img::PhysicalImage{T, 4}) where {T}
     sx, sy, _ = img.spacing
     X, Y = spatial_size(img)
     return ((X - 1) * sx, (Y - 1) * sy)
 end
 
-function physical_extent(img::PhysicalImage{T, 5}) where T
+function physical_extent(img::PhysicalImage{T, 5}) where {T}
     sx, sy, sz = img.spacing
     X, Y, Z = spatial_size(img)
     return ((X - 1) * sx, (Y - 1) * sy, (Z - 1) * sz)
@@ -161,13 +171,13 @@ end
 
 Get (min, max) physical coordinates for each spatial dimension.
 """
-function physical_bounds(img::PhysicalImage{T, 4}) where T
+function physical_bounds(img::PhysicalImage{T, 4}) where {T}
     ox, oy, _ = img.origin
     ex, ey = physical_extent(img)
     return ((ox, ox + ex), (oy, oy + ey))
 end
 
-function physical_bounds(img::PhysicalImage{T, 5}) where T
+function physical_bounds(img::PhysicalImage{T, 5}) where {T}
     ox, oy, oz = img.origin
     ex, ey, ez = physical_extent(img)
     return ((ox, ox + ex), (oy, oy + ey), (oz, oz + ez))
@@ -182,7 +192,7 @@ end
 
 Convert 1-indexed voxel coordinates to physical coordinates (mm).
 """
-function voxel_to_physical(img::PhysicalImage{T, 4}, i::Real, j::Real) where T
+function voxel_to_physical(img::PhysicalImage{T, 4}, i::Real, j::Real) where {T}
     ox, oy, _ = img.origin
     sx, sy, _ = img.spacing
     x_mm = ox + (i - 1) * sx
@@ -190,7 +200,7 @@ function voxel_to_physical(img::PhysicalImage{T, 4}, i::Real, j::Real) where T
     return (T(x_mm), T(y_mm))
 end
 
-function voxel_to_physical(img::PhysicalImage{T, 5}, i::Real, j::Real, k::Real) where T
+function voxel_to_physical(img::PhysicalImage{T, 5}, i::Real, j::Real, k::Real) where {T}
     ox, oy, oz = img.origin
     sx, sy, sz = img.spacing
     x_mm = ox + (i - 1) * sx
@@ -205,7 +215,7 @@ end
 Convert physical coordinates (mm) to 1-indexed voxel coordinates.
 Returns fractional coordinates (for interpolation).
 """
-function physical_to_voxel(img::PhysicalImage{T, 4}, x_mm::Real, y_mm::Real) where T
+function physical_to_voxel(img::PhysicalImage{T, 4}, x_mm::Real, y_mm::Real) where {T}
     ox, oy, _ = img.origin
     sx, sy, _ = img.spacing
     i = (x_mm - ox) / sx + 1
@@ -213,7 +223,12 @@ function physical_to_voxel(img::PhysicalImage{T, 4}, x_mm::Real, y_mm::Real) whe
     return (T(i), T(j))
 end
 
-function physical_to_voxel(img::PhysicalImage{T, 5}, x_mm::Real, y_mm::Real, z_mm::Real) where T
+function physical_to_voxel(
+    img::PhysicalImage{T, 5},
+    x_mm::Real,
+    y_mm::Real,
+    z_mm::Real,
+) where {T}
     ox, oy, oz = img.origin
     sx, sy, sz = img.spacing
     i = (x_mm - ox) / sx + 1
@@ -228,14 +243,14 @@ end
 Convert 1-indexed voxel coordinates to normalized [-1, 1] coordinates.
 Assumes align_corners=true (corners at -1 and +1).
 """
-function voxel_to_normalized(img::PhysicalImage{T, 4}, i::Real, j::Real) where T
+function voxel_to_normalized(img::PhysicalImage{T, 4}, i::Real, j::Real) where {T}
     X, Y = spatial_size(img)
     x_norm = X > 1 ? T(2) * (i - 1) / (X - 1) - one(T) : zero(T)
     y_norm = Y > 1 ? T(2) * (j - 1) / (Y - 1) - one(T) : zero(T)
     return (x_norm, y_norm)
 end
 
-function voxel_to_normalized(img::PhysicalImage{T, 5}, i::Real, j::Real, k::Real) where T
+function voxel_to_normalized(img::PhysicalImage{T, 5}, i::Real, j::Real, k::Real) where {T}
     X, Y, Z = spatial_size(img)
     x_norm = X > 1 ? T(2) * (i - 1) / (X - 1) - one(T) : zero(T)
     y_norm = Y > 1 ? T(2) * (j - 1) / (Y - 1) - one(T) : zero(T)
@@ -248,14 +263,19 @@ end
 
 Convert normalized [-1, 1] coordinates to 1-indexed voxel coordinates.
 """
-function normalized_to_voxel(img::PhysicalImage{T, 4}, x_norm::Real, y_norm::Real) where T
+function normalized_to_voxel(img::PhysicalImage{T, 4}, x_norm::Real, y_norm::Real) where {T}
     X, Y = spatial_size(img)
     i = (x_norm + one(T)) / 2 * (X - 1) + 1
     j = (y_norm + one(T)) / 2 * (Y - 1) + 1
     return (T(i), T(j))
 end
 
-function normalized_to_voxel(img::PhysicalImage{T, 5}, x_norm::Real, y_norm::Real, z_norm::Real) where T
+function normalized_to_voxel(
+    img::PhysicalImage{T, 5},
+    x_norm::Real,
+    y_norm::Real,
+    z_norm::Real,
+) where {T}
     X, Y, Z = spatial_size(img)
     i = (x_norm + one(T)) / 2 * (X - 1) + 1
     j = (y_norm + one(T)) / 2 * (Y - 1) + 1
@@ -296,56 +316,86 @@ in physical space when voxels are 0.5mm vs 3mm. This function ensures the
 affine transformation is geometrically correct in physical (mm) coordinates.
 """
 function affine_grid_physical(
-    theta::AbstractArray{T,3},
-    size::NTuple{2,Int},
-    spacing::NTuple{2,<:Real};
-    align_corners::Bool=true
-) where T
-    return _affine_grid_physical_2d(theta, size, (T(spacing[1]), T(spacing[2])), Val(align_corners))
+    theta::AbstractArray{T, 3},
+    size::NTuple{2, Int},
+    spacing::NTuple{2, <:Real};
+    align_corners::Bool = true,
+) where {T}
+    return _affine_grid_physical_2d(
+        theta,
+        size,
+        (T(spacing[1]), T(spacing[2])),
+        Val(align_corners),
+    )
 end
 
 function affine_grid_physical(
-    theta::AbstractArray{T,3},
-    size::NTuple{4,Int},
-    spacing::NTuple{2,<:Real};
-    align_corners::Bool=true
-) where T
-    return _affine_grid_physical_2d(theta, (size[1], size[2]), (T(spacing[1]), T(spacing[2])), Val(align_corners))
+    theta::AbstractArray{T, 3},
+    size::NTuple{4, Int},
+    spacing::NTuple{2, <:Real};
+    align_corners::Bool = true,
+) where {T}
+    return _affine_grid_physical_2d(
+        theta,
+        (size[1], size[2]),
+        (T(spacing[1]), T(spacing[2])),
+        Val(align_corners),
+    )
 end
 
 function affine_grid_physical(
-    theta::AbstractArray{T,3},
-    size::NTuple{3,Int},
-    spacing::NTuple{3,<:Real};
-    align_corners::Bool=true
-) where T
-    return _affine_grid_physical_3d(theta, size, (T(spacing[1]), T(spacing[2]), T(spacing[3])), Val(align_corners))
+    theta::AbstractArray{T, 3},
+    size::NTuple{3, Int},
+    spacing::NTuple{3, <:Real};
+    align_corners::Bool = true,
+) where {T}
+    return _affine_grid_physical_3d(
+        theta,
+        size,
+        (T(spacing[1]), T(spacing[2]), T(spacing[3])),
+        Val(align_corners),
+    )
 end
 
 function affine_grid_physical(
-    theta::AbstractArray{T,3},
-    size::NTuple{5,Int},
-    spacing::NTuple{3,<:Real};
-    align_corners::Bool=true
-) where T
-    return _affine_grid_physical_3d(theta, (size[1], size[2], size[3]), (T(spacing[1]), T(spacing[2]), T(spacing[3])), Val(align_corners))
+    theta::AbstractArray{T, 3},
+    size::NTuple{5, Int},
+    spacing::NTuple{3, <:Real};
+    align_corners::Bool = true,
+) where {T}
+    return _affine_grid_physical_3d(
+        theta,
+        (size[1], size[2], size[3]),
+        (T(spacing[1]), T(spacing[2]), T(spacing[3])),
+        Val(align_corners),
+    )
 end
 
 # Convenience: accept PhysicalImage directly
 function affine_grid_physical(
-    theta::AbstractArray{T,3},
+    theta::AbstractArray{T, 3},
     img::PhysicalImage{T, 4};
-    align_corners::Bool=true
-) where T
-    return _affine_grid_physical_2d(theta, spatial_size(img), spatial_spacing(img), Val(align_corners))
+    align_corners::Bool = true,
+) where {T}
+    return _affine_grid_physical_2d(
+        theta,
+        spatial_size(img),
+        spatial_spacing(img),
+        Val(align_corners),
+    )
 end
 
 function affine_grid_physical(
-    theta::AbstractArray{T,3},
+    theta::AbstractArray{T, 3},
     img::PhysicalImage{T, 5};
-    align_corners::Bool=true
-) where T
-    return _affine_grid_physical_3d(theta, spatial_size(img), spatial_spacing(img), Val(align_corners))
+    align_corners::Bool = true,
+) where {T}
+    return _affine_grid_physical_3d(
+        theta,
+        spatial_size(img),
+        spatial_spacing(img),
+        Val(align_corners),
+    )
 end
 
 # ============================================================================
@@ -353,10 +403,10 @@ end
 # ============================================================================
 
 function _affine_grid_physical_2d(
-    theta::AbstractArray{T,3},
-    size::NTuple{2,Int},
-    spacing::NTuple{2,T},
-    ::Val{AC}
+    theta::AbstractArray{T, 3},
+    size::NTuple{2, Int},
+    spacing::NTuple{2, T},
+    ::Val{AC},
 ) where {T, AC}
     @assert Base.size(theta, 1) == 2 "theta must have 2 rows for 2D"
     @assert Base.size(theta, 2) == 3 "theta must have 3 columns for 2D (2x3 matrix)"
@@ -395,9 +445,13 @@ function _affine_grid_physical_2d(
 
         # Apply affine transformation in normalized physical space
         if coord == 1
-            @inbounds grid[idx] = theta[1, 1, n] * phys_x + theta[1, 2, n] * phys_y + theta[1, 3, n]
+            @inbounds grid[idx] = theta[1, 1, n] * phys_x +
+                theta[1, 2, n] * phys_y +
+                theta[1, 3, n]
         else
-            @inbounds grid[idx] = theta[2, 1, n] * phys_x + theta[2, 2, n] * phys_y + theta[2, 3, n]
+            @inbounds grid[idx] = theta[2, 1, n] * phys_x +
+                theta[2, 2, n] * phys_y +
+                theta[2, 3, n]
         end
     end
 
@@ -409,10 +463,10 @@ end
 # ============================================================================
 
 function _affine_grid_physical_3d(
-    theta::AbstractArray{T,3},
-    size::NTuple{3,Int},
-    spacing::NTuple{3,T},
-    ::Val{AC}
+    theta::AbstractArray{T, 3},
+    size::NTuple{3, Int},
+    spacing::NTuple{3, T},
+    ::Val{AC},
 ) where {T, AC}
     @assert Base.size(theta, 1) == 3 "theta must have 3 rows for 3D"
     @assert Base.size(theta, 2) == 4 "theta must have 4 columns for 3D (3x4 matrix)"
@@ -454,11 +508,20 @@ function _affine_grid_physical_3d(
 
         # Apply affine transformation
         if coord == 1
-            @inbounds grid[idx] = theta[1, 1, n] * phys_x + theta[1, 2, n] * phys_y + theta[1, 3, n] * phys_z + theta[1, 4, n]
+            @inbounds grid[idx] = theta[1, 1, n] * phys_x +
+                theta[1, 2, n] * phys_y +
+                theta[1, 3, n] * phys_z +
+                theta[1, 4, n]
         elseif coord == 2
-            @inbounds grid[idx] = theta[2, 1, n] * phys_x + theta[2, 2, n] * phys_y + theta[2, 3, n] * phys_z + theta[2, 4, n]
+            @inbounds grid[idx] = theta[2, 1, n] * phys_x +
+                theta[2, 2, n] * phys_y +
+                theta[2, 3, n] * phys_z +
+                theta[2, 4, n]
         else
-            @inbounds grid[idx] = theta[3, 1, n] * phys_x + theta[3, 2, n] * phys_y + theta[3, 3, n] * phys_z + theta[3, 4, n]
+            @inbounds grid[idx] = theta[3, 1, n] * phys_x +
+                theta[3, 2, n] * phys_y +
+                theta[3, 3, n] * phys_z +
+                theta[3, 4, n]
         end
     end
 
@@ -493,8 +556,6 @@ end
     return coord, i, j, k, n
 end
 
-
-
 # ============================================================================
 # Resampling to Different Spacing
 # ============================================================================
@@ -520,27 +581,27 @@ img_lowres = resample(img_highres, (2.0, 2.0, 2.0))
 """
 function resample(
     img::PhysicalImage{T, 5},
-    target_spacing::NTuple{3,<:Real};
-    interpolation::Symbol=:bilinear
-) where T
+    target_spacing::NTuple{3, <:Real};
+    interpolation::Symbol = :bilinear,
+) where {T}
     target_sp = (T(target_spacing[1]), T(target_spacing[2]), T(target_spacing[3]))
     return _resample_3d(img, target_sp, interpolation)
 end
 
 function resample(
     img::PhysicalImage{T, 4},
-    target_spacing::NTuple{2,<:Real};
-    interpolation::Symbol=:bilinear
-) where T
+    target_spacing::NTuple{2, <:Real};
+    interpolation::Symbol = :bilinear,
+) where {T}
     target_sp = (T(target_spacing[1]), T(target_spacing[2]))
     return _resample_2d(img, target_sp, interpolation)
 end
 
 function _resample_3d(
     img::PhysicalImage{T, 5},
-    target_spacing::NTuple{3,T},
-    interpolation::Symbol
-) where T
+    target_spacing::NTuple{3, T},
+    interpolation::Symbol,
+) where {T}
     X, Y, Z, C, N = size(img.data)
     sx, sy, sz = img.spacing
     target_sx, target_sy, target_sz = target_spacing
@@ -561,21 +622,30 @@ function _resample_3d(
     # Generate grid that maps from target spacing to source spacing
     # This grid will have normalized coordinates that sample the input correctly
     grid = _create_resample_grid_3d(
-        img.data, img.spacing, img.origin,
-        (X_out, Y_out, Z_out), target_spacing, img.origin
+        img.data,
+        img.spacing,
+        img.origin,
+        (X_out, Y_out, Z_out),
+        target_spacing,
+        img.origin,
     )
 
     # Sample using grid_sample
-    output_data = grid_sample(img.data, grid; interpolation=interpolation, padding_mode=:border)
+    output_data = grid_sample(
+        img.data,
+        grid;
+        interpolation = interpolation,
+        padding_mode = :border,
+    )
 
-    return PhysicalImage(output_data; spacing=target_spacing, origin=img.origin)
+    return PhysicalImage(output_data; spacing = target_spacing, origin = img.origin)
 end
 
 function _resample_2d(
     img::PhysicalImage{T, 4},
-    target_spacing::NTuple{2,T},
-    interpolation::Symbol
-) where T
+    target_spacing::NTuple{2, T},
+    interpolation::Symbol,
+) where {T}
     X, Y, C, N = size(img.data)
     sx, sy = spatial_spacing(img)
     target_sx, target_sy = target_spacing
@@ -589,25 +659,38 @@ function _resample_2d(
 
     # Create resampling grid
     grid = _create_resample_grid_2d(
-        img.data, spatial_spacing(img), (img.origin[1], img.origin[2]),
-        (X_out, Y_out), target_spacing, (img.origin[1], img.origin[2])
+        img.data,
+        spatial_spacing(img),
+        (img.origin[1], img.origin[2]),
+        (X_out, Y_out),
+        target_spacing,
+        (img.origin[1], img.origin[2]),
     )
 
     # Sample
-    output_data = grid_sample(img.data, grid; interpolation=interpolation, padding_mode=:border)
+    output_data = grid_sample(
+        img.data,
+        grid;
+        interpolation = interpolation,
+        padding_mode = :border,
+    )
 
-    return PhysicalImage(output_data; spacing=target_spacing, origin=(img.origin[1], img.origin[2]))
+    return PhysicalImage(
+        output_data;
+        spacing = target_spacing,
+        origin = (img.origin[1], img.origin[2]),
+    )
 end
 
 # Helper to create resampling grid (maps target voxels to source normalized coords)
 function _create_resample_grid_3d(
-    input::AbstractArray{T,5},
-    source_spacing::NTuple{3,T},
-    source_origin::NTuple{3,T},
-    target_size::NTuple{3,Int},
-    target_spacing::NTuple{3,T},
-    target_origin::NTuple{3,T}
-) where T
+    input::AbstractArray{T, 5},
+    source_spacing::NTuple{3, T},
+    source_origin::NTuple{3, T},
+    target_size::NTuple{3, Int},
+    target_spacing::NTuple{3, T},
+    target_origin::NTuple{3, T},
+) where {T}
     X_in, Y_in, Z_in, C, N = size(input)
     X_out, Y_out, Z_out = target_size
 
@@ -655,13 +738,13 @@ function _create_resample_grid_3d(
 end
 
 function _create_resample_grid_2d(
-    input::AbstractArray{T,4},
-    source_spacing::NTuple{2,T},
-    source_origin::NTuple{2,T},
-    target_size::NTuple{2,Int},
-    target_spacing::NTuple{2,T},
-    target_origin::NTuple{2,T}
-) where T
+    input::AbstractArray{T, 4},
+    source_spacing::NTuple{2, T},
+    source_origin::NTuple{2, T},
+    target_size::NTuple{2, Int},
+    target_spacing::NTuple{2, T},
+    target_origin::NTuple{2, T},
+) where {T}
     X_in, Y_in, C, N = size(input)
     X_out, Y_out = target_size
 
@@ -703,7 +786,7 @@ function _create_resample_grid_2d(
 end
 
 # Helper to fill identity affine matrix
-function _fill_identity_affine_3d!(theta::AbstractArray{T,3}) where T
+function _fill_identity_affine_3d!(theta::AbstractArray{T, 3}) where {T}
     fill!(theta, zero(T))
     N = size(theta, 3)
     # Set diagonal to 1 on CPU then copy to avoid scalar indexing

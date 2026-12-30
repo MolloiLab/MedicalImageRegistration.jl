@@ -16,7 +16,7 @@ const PYTHON_AVAILABLE = try
     np = pyimport("numpy")
     true
 catch e
-    @warn "PythonCall/PyTorch not available - parity tests will be skipped" exception=e
+    @warn "PythonCall/PyTorch not available - parity tests will be skipped" exception = e
     false
 end
 
@@ -29,7 +29,7 @@ if PYTHON_AVAILABLE
     const torchreg = try
         pyimport("torchreg")
     catch e
-        @warn "torchreg not available - some parity tests will be skipped" exception=e
+        @warn "torchreg not available - some parity tests will be skipped" exception = e
         nothing
     end
 
@@ -76,7 +76,7 @@ else
             end
             output = grid_sample(input, grid)
             @test size(output) == (4, 4, 1, 1)
-            @test isapprox(output, input; rtol=1e-5)
+            @test isapprox(output, input; rtol = 1.0e-5)
         end
 
         @testset "affine_grid CPU" begin
@@ -101,8 +101,8 @@ else
             loss = mse_loss(pred, pred)
             # Convert 1-element array to scalar
             import AcceleratedKernels as AK
-            loss_val = AK.reduce(+, loss; init=0.0f0)
-            @test loss_val ≈ 0.0f0 atol=1e-7
+            loss_val = AK.reduce(+, loss; init = 0.0f0)
+            @test loss_val ≈ 0.0f0 atol = 1.0e-7
         end
     end
 end

@@ -39,10 +39,10 @@ moved = spatial_transform(moving_highres, disp_highres; interpolation=:nearest)
 ```
 """
 function resample_displacement(
-    disp::AbstractArray{T,5},
-    target_size::NTuple{3,Int};
-    interpolation::Symbol=:bilinear
-) where T
+    disp::AbstractArray{T, 5},
+    target_size::NTuple{3, Int};
+    interpolation::Symbol = :bilinear,
+) where {T}
     X_in, Y_in, Z_in, D, N = size(disp)
     @assert D == 3 "Displacement field must have 3 channels"
 
@@ -66,7 +66,13 @@ function resample_displacement(
 
     # Sample displacement field using grid_sample
     # Treat 3 displacement channels as channels for sampling
-    disp_resampled = grid_sample(disp, grid; padding_mode=:border, align_corners=true, interpolation=interpolation)
+    disp_resampled = grid_sample(
+        disp,
+        grid;
+        padding_mode = :border,
+        align_corners = true,
+        interpolation = interpolation,
+    )
 
     # Scale the displacement values by resolution ratio
     output = _scale_displacement_values(disp_resampled, scale_x, scale_y, scale_z)
@@ -76,10 +82,10 @@ end
 
 # 2D version
 function resample_displacement(
-    disp::AbstractArray{T,4},
-    target_size::NTuple{2,Int};
-    interpolation::Symbol=:bilinear
-) where T
+    disp::AbstractArray{T, 4},
+    target_size::NTuple{2, Int};
+    interpolation::Symbol = :bilinear,
+) where {T}
     X_in, Y_in, D, N = size(disp)
     @assert D == 2 "2D displacement field must have 2 channels"
 
@@ -93,7 +99,13 @@ function resample_displacement(
     scale_y = T(Y_out - 1) / T(max(Y_in - 1, 1))
 
     grid = _create_resample_grid_for_disp_2d(disp, target_size)
-    disp_resampled = grid_sample(disp, grid; padding_mode=:border, align_corners=true, interpolation=interpolation)
+    disp_resampled = grid_sample(
+        disp,
+        grid;
+        padding_mode = :border,
+        align_corners = true,
+        interpolation = interpolation,
+    )
     output = _scale_displacement_values_2d(disp_resampled, scale_x, scale_y)
 
     return output
@@ -105,9 +117,9 @@ end
 Create a sampling grid for resampling a 3D displacement field.
 """
 function _create_resample_grid_for_disp(
-    disp::AbstractArray{T,5},
-    target_size::NTuple{3,Int}
-) where T
+    disp::AbstractArray{T, 5},
+    target_size::NTuple{3, Int},
+) where {T}
     X_out, Y_out, Z_out = target_size
     _, _, _, _, N = size(disp)
 
@@ -134,9 +146,9 @@ function _create_resample_grid_for_disp(
 end
 
 function _create_resample_grid_for_disp_2d(
-    disp::AbstractArray{T,4},
-    target_size::NTuple{2,Int}
-) where T
+    disp::AbstractArray{T, 4},
+    target_size::NTuple{2, Int},
+) where {T}
     X_out, Y_out = target_size
     _, _, _, N = size(disp)
 
@@ -164,9 +176,11 @@ end
 Scale displacement values by resolution ratio (GPU-accelerated).
 """
 function _scale_displacement_values(
-    disp::AbstractArray{T,5},
-    scale_x::T, scale_y::T, scale_z::T
-) where T
+    disp::AbstractArray{T, 5},
+    scale_x::T,
+    scale_y::T,
+    scale_z::T,
+) where {T}
     X, Y, Z, D, N = size(disp)
     output = _new(disp)
 
@@ -189,9 +203,10 @@ function _scale_displacement_values(
 end
 
 function _scale_displacement_values_2d(
-    disp::AbstractArray{T,4},
-    scale_x::T, scale_y::T
-) where T
+    disp::AbstractArray{T, 4},
+    scale_x::T,
+    scale_y::T,
+) where {T}
     X, Y, D, N = size(disp)
     output = _new(disp)
 
@@ -280,20 +295,20 @@ velocity represents rate of change in normalized coordinates.
 - Resampled velocity field
 """
 function resample_velocity(
-    v::AbstractArray{T,5},
-    target_size::NTuple{3,Int};
-    interpolation::Symbol=:bilinear
-) where T
+    v::AbstractArray{T, 5},
+    target_size::NTuple{3, Int};
+    interpolation::Symbol = :bilinear,
+) where {T}
     # Velocity fields have the same scaling requirements as displacement fields
-    return resample_displacement(v, target_size; interpolation=interpolation)
+    return resample_displacement(v, target_size; interpolation = interpolation)
 end
 
 function resample_velocity(
-    v::AbstractArray{T,4},
-    target_size::NTuple{2,Int};
-    interpolation::Symbol=:bilinear
-) where T
-    return resample_displacement(v, target_size; interpolation=interpolation)
+    v::AbstractArray{T, 4},
+    target_size::NTuple{2, Int};
+    interpolation::Symbol = :bilinear,
+) where {T}
+    return resample_displacement(v, target_size; interpolation = interpolation)
 end
 
 # ============================================================================
@@ -324,20 +339,20 @@ is resolution-independent. This function is provided for completeness and for
 cases where edge handling differs between resolutions.
 """
 function upsample_affine_transform(
-    theta::AbstractArray{T,3},
-    old_size::NTuple{2,Int},
-    new_size::NTuple{2,Int}
-) where T
+    theta::AbstractArray{T, 3},
+    old_size::NTuple{2, Int},
+    new_size::NTuple{2, Int},
+) where {T}
     # For normalized coordinate systems, affine is resolution-independent
     # The matrix operates in [-1, 1] normalized space
     return copy(theta)
 end
 
 function upsample_affine_transform(
-    theta::AbstractArray{T,3},
-    old_size::NTuple{3,Int},
-    new_size::NTuple{3,Int}
-) where T
+    theta::AbstractArray{T, 3},
+    old_size::NTuple{3, Int},
+    new_size::NTuple{3, Int},
+) where {T}
     # Same reasoning - affine is resolution-independent in normalized coordinates
     return copy(theta)
 end
@@ -359,10 +374,10 @@ adjusting the affine matrix to maintain the same physical transformation.
 - Adjusted affine matrix
 """
 function upsample_affine_transform_physical(
-    theta::AbstractArray{T,3},
-    old_spacing::NTuple{3,<:Real},
-    new_spacing::NTuple{3,<:Real}
-) where T
+    theta::AbstractArray{T, 3},
+    old_spacing::NTuple{3, <:Real},
+    new_spacing::NTuple{3, <:Real},
+) where {T}
     # For physical coordinates, we need to adjust for spacing changes
     # S_new^-1 * theta * S_old where S is diagonal scaling matrix
 
@@ -403,10 +418,10 @@ function upsample_affine_transform_physical(
 end
 
 function upsample_affine_transform_physical(
-    theta::AbstractArray{T,3},
-    old_spacing::NTuple{2,<:Real},
-    new_spacing::NTuple{2,<:Real}
-) where T
+    theta::AbstractArray{T, 3},
+    old_spacing::NTuple{2, <:Real},
+    new_spacing::NTuple{2, <:Real},
+) where {T}
     D = size(theta, 1)
     D_plus_1 = size(theta, 2)
     N = size(theta, 3)
@@ -484,12 +499,12 @@ This method works well for smooth, relatively small displacements.
 For large displacements, more iterations may be needed.
 """
 function invert_displacement(
-    disp::AbstractArray{T,5};
-    iterations::Int=10,
-    tolerance::T=T(1e-6),
-    align_corners::Bool=true,
-    padding_mode::Symbol=:border
-) where T
+    disp::AbstractArray{T, 5};
+    iterations::Int = 10,
+    tolerance::T = T(1.0e-6),
+    align_corners::Bool = true,
+    padding_mode::Symbol = :border,
+) where {T}
     X, Y, Z, D, N = size(disp)
     @assert D == 3 "Displacement field must have 3 channels"
 
@@ -503,7 +518,12 @@ function invert_displacement(
     for iter in 1:iterations
         # Sample disp at (identity + current inverse)
         # This requires creating a grid and sampling
-        sampled = _sample_at_displaced(disp, inv_disp; align_corners=align_corners, padding_mode=padding_mode)
+        sampled = _sample_at_displaced(
+            disp,
+            inv_disp;
+            align_corners = align_corners,
+            padding_mode = padding_mode,
+        )
 
         # Update: ψ = -φ(id + ψ)
         _each(inv_disp) do idx
@@ -516,12 +536,12 @@ end
 
 # 2D version
 function invert_displacement(
-    disp::AbstractArray{T,4};
-    iterations::Int=10,
-    tolerance::T=T(1e-6),
-    align_corners::Bool=true,
-    padding_mode::Symbol=:border
-) where T
+    disp::AbstractArray{T, 4};
+    iterations::Int = 10,
+    tolerance::T = T(1.0e-6),
+    align_corners::Bool = true,
+    padding_mode::Symbol = :border,
+) where {T}
     X, Y, D, N = size(disp)
     @assert D == 2 "2D displacement field must have 2 channels"
 
@@ -531,7 +551,12 @@ function invert_displacement(
     end
 
     for iter in 1:iterations
-        sampled = _sample_at_displaced_2d(disp, inv_disp; align_corners=align_corners, padding_mode=padding_mode)
+        sampled = _sample_at_displaced_2d(
+            disp,
+            inv_disp;
+            align_corners = align_corners,
+            padding_mode = padding_mode,
+        )
 
         _each(inv_disp) do idx
             @inbounds inv_disp[idx] = -sampled[idx]
@@ -547,28 +572,38 @@ end
 Sample displacement field at positions (identity + offset_disp).
 """
 function _sample_at_displaced(
-    disp::AbstractArray{T,5},
-    offset_disp::AbstractArray{T,5};
-    align_corners::Bool=true,
-    padding_mode::Symbol=:border
-) where T
+    disp::AbstractArray{T, 5},
+    offset_disp::AbstractArray{T, 5};
+    align_corners::Bool = true,
+    padding_mode::Symbol = :border,
+) where {T}
     X, Y, Z, D, N = size(disp)
 
     # Create grid: identity + offset
     grid = _create_displaced_grid_3d(offset_disp)
 
     # Sample disp at grid positions
-    return grid_sample(disp, grid; padding_mode=padding_mode, align_corners=align_corners)
+    return grid_sample(
+        disp,
+        grid;
+        padding_mode = padding_mode,
+        align_corners = align_corners,
+    )
 end
 
 function _sample_at_displaced_2d(
-    disp::AbstractArray{T,4},
-    offset_disp::AbstractArray{T,4};
-    align_corners::Bool=true,
-    padding_mode::Symbol=:border
-) where T
+    disp::AbstractArray{T, 4},
+    offset_disp::AbstractArray{T, 4};
+    align_corners::Bool = true,
+    padding_mode::Symbol = :border,
+) where {T}
     grid = _create_displaced_grid_2d(offset_disp)
-    return grid_sample(disp, grid; padding_mode=padding_mode, align_corners=align_corners)
+    return grid_sample(
+        disp,
+        grid;
+        padding_mode = padding_mode,
+        align_corners = align_corners,
+    )
 end
 
 """
@@ -577,7 +612,7 @@ end
 Create a sampling grid: identity + offset_disp.
 offset_disp is (X, Y, Z, 3, N), output grid is (3, X, Y, Z, N).
 """
-function _create_displaced_grid_3d(offset_disp::AbstractArray{T,5}) where T
+function _create_displaced_grid_3d(offset_disp::AbstractArray{T, 5}) where {T}
     X, Y, Z, D, N = size(offset_disp)
 
     grid = _new(offset_disp, 3, X, Y, Z, N)
@@ -606,7 +641,7 @@ function _create_displaced_grid_3d(offset_disp::AbstractArray{T,5}) where T
     return grid
 end
 
-function _create_displaced_grid_2d(offset_disp::AbstractArray{T,4}) where T
+function _create_displaced_grid_2d(offset_disp::AbstractArray{T, 4}) where {T}
     X, Y, D, N = size(offset_disp)
 
     grid = _new(offset_disp, 2, X, Y, N)

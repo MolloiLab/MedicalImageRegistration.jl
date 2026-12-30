@@ -6,7 +6,15 @@ module MedicalImageRegistration
 # Dependencies
 import AcceleratedKernels as AK
 using Atomix
-using Enzyme: Enzyme, EnzymeRules, Annotation, Active, Const, Duplicated, Reverse, ReverseWithPrimal
+using Enzyme:
+    Enzyme,
+    EnzymeRules,
+    Annotation,
+    Active,
+    Const,
+    Duplicated,
+    Reverse,
+    ReverseWithPrimal
 
 # How every loop runs, and how Enzyme goes back through it
 include("loops.jl")

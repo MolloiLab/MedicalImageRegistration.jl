@@ -13,7 +13,7 @@ using PythonCall
 Convert 2D Julia array to PyTorch tensor.
 Julia convention: (X, Y, C, N) -> PyTorch: (N, C, Y, X)
 """
-function julia_to_torch(arr::AbstractArray{T, 4}) where T
+function julia_to_torch(arr::AbstractArray{T, 4}) where {T}
     # Permute: (X, Y, C, N) -> (N, C, Y, X)
     permuted = permutedims(arr, (4, 3, 2, 1))
     # Create contiguous copy and convert to numpy with explicit order='C'
@@ -27,7 +27,7 @@ end
 Convert 3D Julia array to PyTorch tensor.
 Julia convention: (X, Y, Z, C, N) -> PyTorch: (N, C, Z, Y, X)
 """
-function julia_to_torch(arr::AbstractArray{T, 5}) where T
+function julia_to_torch(arr::AbstractArray{T, 5}) where {T}
     # Permute: (X, Y, Z, C, N) -> (N, C, Z, Y, X)
     permuted = permutedims(arr, (5, 4, 3, 2, 1))
     np_arr = np.ascontiguousarray(permuted)
@@ -63,7 +63,12 @@ end
 
 Compare Julia and torchreg results within tolerance.
 """
-function compare_results(julia_result::AbstractArray, torch_result; rtol=1e-5, atol=1e-8)
+function compare_results(
+    julia_result::AbstractArray,
+    torch_result;
+    rtol = 1.0e-5,
+    atol = 1.0e-8,
+)
     torch_julia = torch_to_julia(torch_result)
 
     if size(julia_result) != size(torch_julia)
@@ -71,7 +76,7 @@ function compare_results(julia_result::AbstractArray, torch_result; rtol=1e-5, a
         return false
     end
 
-    return isapprox(julia_result, torch_julia; rtol=rtol, atol=atol)
+    return isapprox(julia_result, torch_julia; rtol = rtol, atol = atol)
 end
 
 """
@@ -79,9 +84,9 @@ end
 
 Compare scalar results within tolerance.
 """
-function compare_results(julia_result::Number, torch_result; rtol=1e-5, atol=1e-8)
+function compare_results(julia_result::Number, torch_result; rtol = 1.0e-5, atol = 1.0e-8)
     torch_val = pyconvert(Float64, torch_result.item())
-    return isapprox(julia_result, torch_val; rtol=rtol, atol=atol)
+    return isapprox(julia_result, torch_val; rtol = rtol, atol = atol)
 end
 
 """
@@ -146,26 +151,26 @@ end
         @test compare_results(julia_arr, torch_tensor)
 
         # Add small noise - should still match with tolerance
-        julia_noisy = julia_arr .+ randn(Float32, size(julia_arr)...) .* 1f-6
-        @test compare_results(julia_noisy, torch_tensor; rtol=1e-4)
+        julia_noisy = julia_arr .+ randn(Float32, size(julia_arr)...) .* 1.0f-6
+        @test compare_results(julia_noisy, torch_tensor; rtol = 1.0e-4)
 
         # Add large noise - should not match
-        julia_different = julia_arr .+ randn(Float32, size(julia_arr)...) .* 1f0
-        @test !compare_results(julia_different, torch_tensor; rtol=1e-5)
+        julia_different = julia_arr .+ randn(Float32, size(julia_arr)...) .* 1.0f0
+        @test !compare_results(julia_different, torch_tensor; rtol = 1.0e-5)
     end
 
     @testset "Round-trip preservation" begin
         for (desc, shape) in [
-            ("2D batch=1", (10, 12, 1, 1)),
-            ("2D batch=3", (10, 12, 2, 3)),
-            ("3D batch=1", (8, 9, 10, 1, 1)),
-            ("3D batch=2", (8, 9, 10, 2, 2)),
-        ]
+                ("2D batch=1", (10, 12, 1, 1)),
+                ("2D batch=3", (10, 12, 2, 3)),
+                ("3D batch=1", (8, 9, 10, 1, 1)),
+                ("3D batch=2", (8, 9, 10, 2, 2)),
+            ]
             julia_arr = randn(Float32, shape...)
             torch_tensor = julia_to_torch(julia_arr)
             julia_back = torch_to_julia(torch_tensor)
 
-            @test julia_back ≈ julia_arr atol=1e-7
+            @test julia_back ≈ julia_arr atol = 1.0e-7
         end
     end
 end

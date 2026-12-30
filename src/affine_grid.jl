@@ -52,34 +52,34 @@ grid = affine_grid(theta, (64, 64))
 ```
 """
 function affine_grid(
-    theta::AbstractArray{T,3},
-    size::NTuple{2,Int};
-    align_corners::Bool=true
-) where T
+    theta::AbstractArray{T, 3},
+    size::NTuple{2, Int};
+    align_corners::Bool = true,
+) where {T}
     return _affine_grid_2d(theta, size, Val(align_corners))
 end
 
 function affine_grid(
-    theta::AbstractArray{T,3},
-    size::NTuple{4,Int};
-    align_corners::Bool=true
-) where T
+    theta::AbstractArray{T, 3},
+    size::NTuple{4, Int};
+    align_corners::Bool = true,
+) where {T}
     return _affine_grid_2d(theta, (size[1], size[2]), Val(align_corners))
 end
 
 function affine_grid(
-    theta::AbstractArray{T,3},
-    size::NTuple{3,Int};
-    align_corners::Bool=true
-) where T
+    theta::AbstractArray{T, 3},
+    size::NTuple{3, Int};
+    align_corners::Bool = true,
+) where {T}
     return _affine_grid_3d(theta, size, Val(align_corners))
 end
 
 function affine_grid(
-    theta::AbstractArray{T,3},
-    size::NTuple{5,Int};
-    align_corners::Bool=true
-) where T
+    theta::AbstractArray{T, 3},
+    size::NTuple{5, Int};
+    align_corners::Bool = true,
+) where {T}
     return _affine_grid_3d(theta, (size[1], size[2], size[3]), Val(align_corners))
 end
 
@@ -88,9 +88,9 @@ end
 # ============================================================================
 
 function _affine_grid_2d(
-    theta::AbstractArray{T,3},
-    size::NTuple{2,Int},
-    ::Val{AC}
+    theta::AbstractArray{T, 3},
+    size::NTuple{2, Int},
+    ::Val{AC},
 ) where {T, AC}
     @assert Base.size(theta, 1) == 2 "theta must have 2 rows for 2D"
     @assert Base.size(theta, 2) == 3 "theta must have 3 columns for 2D (2x3 matrix)"
@@ -111,10 +111,14 @@ function _affine_grid_2d(
         # Apply affine transformation: [a b tx; c d ty] * [x; y; 1]
         if coord == 1
             # x_out = a*x + b*y + tx
-            @inbounds grid[idx] = theta[1, 1, n] * x_base + theta[1, 2, n] * y_base + theta[1, 3, n]
+            @inbounds grid[idx] = theta[1, 1, n] * x_base +
+                theta[1, 2, n] * y_base +
+                theta[1, 3, n]
         else
             # y_out = c*x + d*y + ty
-            @inbounds grid[idx] = theta[2, 1, n] * x_base + theta[2, 2, n] * y_base + theta[2, 3, n]
+            @inbounds grid[idx] = theta[2, 1, n] * x_base +
+                theta[2, 2, n] * y_base +
+                theta[2, 3, n]
         end
     end
 
@@ -126,9 +130,9 @@ end
 # ============================================================================
 
 function _affine_grid_3d(
-    theta::AbstractArray{T,3},
-    size::NTuple{3,Int},
-    ::Val{AC}
+    theta::AbstractArray{T, 3},
+    size::NTuple{3, Int},
+    ::Val{AC},
 ) where {T, AC}
     @assert Base.size(theta, 1) == 3 "theta must have 3 rows for 3D"
     @assert Base.size(theta, 2) == 4 "theta must have 4 columns for 3D (3x4 matrix)"
@@ -144,18 +148,36 @@ function _affine_grid_3d(
         coord, i, j, k, n = _linear_to_cartesian_5d_affine(idx, X_out, Y_out, Z_out)
 
         # Generate normalized base coordinates
-        x_base, y_base, z_base = _generate_base_coord_3d(i, j, k, X_out, Y_out, Z_out, T, AC)
+        x_base, y_base, z_base = _generate_base_coord_3d(
+            i,
+            j,
+            k,
+            X_out,
+            Y_out,
+            Z_out,
+            T,
+            AC,
+        )
 
         # Apply affine transformation
         if coord == 1
             # x_out
-            @inbounds grid[idx] = theta[1, 1, n] * x_base + theta[1, 2, n] * y_base + theta[1, 3, n] * z_base + theta[1, 4, n]
+            @inbounds grid[idx] = theta[1, 1, n] * x_base +
+                theta[1, 2, n] * y_base +
+                theta[1, 3, n] * z_base +
+                theta[1, 4, n]
         elseif coord == 2
             # y_out
-            @inbounds grid[idx] = theta[2, 1, n] * x_base + theta[2, 2, n] * y_base + theta[2, 3, n] * z_base + theta[2, 4, n]
+            @inbounds grid[idx] = theta[2, 1, n] * x_base +
+                theta[2, 2, n] * y_base +
+                theta[2, 3, n] * z_base +
+                theta[2, 4, n]
         else
             # z_out
-            @inbounds grid[idx] = theta[3, 1, n] * x_base + theta[3, 2, n] * y_base + theta[3, 3, n] * z_base + theta[3, 4, n]
+            @inbounds grid[idx] = theta[3, 1, n] * x_base +
+                theta[3, 2, n] * y_base +
+                theta[3, 3, n] * z_base +
+                theta[3, 4, n]
         end
     end
 
@@ -196,7 +218,14 @@ end
 # Base Coordinate Generation
 # ============================================================================
 
-@inline function _generate_base_coord_2d(i::Int, j::Int, X::Int, Y::Int, ::Type{T}, align_corners::Bool) where T
+@inline function _generate_base_coord_2d(
+    i::Int,
+    j::Int,
+    X::Int,
+    Y::Int,
+    ::Type{T},
+    align_corners::Bool,
+) where {T}
     # Generate normalized coordinates in [-1, 1]
     if align_corners
         # -1 at index 1, +1 at index X (or Y)
@@ -210,7 +239,16 @@ end
     return x, y
 end
 
-@inline function _generate_base_coord_3d(i::Int, j::Int, k::Int, X::Int, Y::Int, Z::Int, ::Type{T}, align_corners::Bool) where T
+@inline function _generate_base_coord_3d(
+    i::Int,
+    j::Int,
+    k::Int,
+    X::Int,
+    Y::Int,
+    Z::Int,
+    ::Type{T},
+    align_corners::Bool,
+) where {T}
     if align_corners
         x = X > 1 ? T(2) * T(i - 1) / T(X - 1) - T(1) : T(0)
         y = Y > 1 ? T(2) * T(j - 1) / T(Y - 1) - T(1) : T(0)
@@ -228,9 +266,9 @@ end
 # ============================================================================
 
 function _∇affine_grid_theta_2d!(
-    d_theta::AbstractArray{T,3},
-    d_grid::AbstractArray{T,4},
-    ::Val{AC}
+    d_theta::AbstractArray{T, 3},
+    d_grid::AbstractArray{T, 4},
+    ::Val{AC},
 ) where {T, AC}
     _, X_out, Y_out, N = Base.size(d_grid)
 
@@ -255,9 +293,9 @@ function _∇affine_grid_theta_2d!(
         # d_theta[coord, 2, n] += d_grid[coord, i, j, n] * y_base
         # d_theta[coord, 3, n] += d_grid[coord, i, j, n] * 1
 
-        Atomix.@atomic places[coord, 1, n, idx%256+1] += d_val * x_base
-        Atomix.@atomic places[coord, 2, n, idx%256+1] += d_val * y_base
-        Atomix.@atomic places[coord, 3, n, idx%256+1] += d_val
+        Atomix.@atomic places[coord, 1, n, idx % 256 + 1] += d_val * x_base
+        Atomix.@atomic places[coord, 2, n, idx % 256 + 1] += d_val * y_base
+        Atomix.@atomic places[coord, 3, n, idx % 256 + 1] += d_val
 
         return nothing
     end
@@ -267,9 +305,9 @@ function _∇affine_grid_theta_2d!(
 end
 
 function _∇affine_grid_theta_3d!(
-    d_theta::AbstractArray{T,3},
-    d_grid::AbstractArray{T,5},
-    ::Val{AC}
+    d_theta::AbstractArray{T, 3},
+    d_grid::AbstractArray{T, 5},
+    ::Val{AC},
 ) where {T, AC}
     _, X_out, Y_out, Z_out, N = Base.size(d_grid)
 
@@ -282,12 +320,21 @@ function _∇affine_grid_theta_3d!(
             return nothing
         end
 
-        x_base, y_base, z_base = _generate_base_coord_3d(i, j, k, X_out, Y_out, Z_out, T, AC)
+        x_base, y_base, z_base = _generate_base_coord_3d(
+            i,
+            j,
+            k,
+            X_out,
+            Y_out,
+            Z_out,
+            T,
+            AC,
+        )
 
-        Atomix.@atomic places[coord, 1, n, idx%256+1] += d_val * x_base
-        Atomix.@atomic places[coord, 2, n, idx%256+1] += d_val * y_base
-        Atomix.@atomic places[coord, 3, n, idx%256+1] += d_val * z_base
-        Atomix.@atomic places[coord, 4, n, idx%256+1] += d_val
+        Atomix.@atomic places[coord, 1, n, idx % 256 + 1] += d_val * x_base
+        Atomix.@atomic places[coord, 2, n, idx % 256 + 1] += d_val * y_base
+        Atomix.@atomic places[coord, 3, n, idx % 256 + 1] += d_val * z_base
+        Atomix.@atomic places[coord, 4, n, idx % 256 + 1] += d_val
 
         return nothing
     end

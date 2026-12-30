@@ -14,7 +14,6 @@ end
 const ArrayType = USE_GPU ? MtlArray : Array
 
 @testset "resample_transform.jl" begin
-
     @testset "resample_displacement 3D" begin
         Random.seed!(42)
 
@@ -34,7 +33,7 @@ const ArrayType = USE_GPU ? MtlArray : Array
 
             # Set a uniform displacement of 0.5 in x-direction (normalized coords)
             disp_cpu = Array(disp)
-            disp_cpu[:, :, :, 1, 1] .= 0.5f0  # x displacement
+            disp_cpu[:, :, :, 1, 1] .= 0.5f0 # x displacement
             copyto!(disp, disp_cpu)
 
             result = resample_displacement(disp, (16, 16, 16))
@@ -48,11 +47,14 @@ const ArrayType = USE_GPU ? MtlArray : Array
             result_cpu = Array(result)
 
             # x displacement should be scaled
-            @test all(x -> isapprox(x, 0.5f0 * expected_scale, rtol=1e-4), result_cpu[:, :, :, 1, 1])
+            @test all(
+                x -> isapprox(x, 0.5f0 * expected_scale, rtol = 1.0e-4),
+                result_cpu[:, :, :, 1, 1],
+            )
 
             # y, z displacement should still be 0
-            @test all(x -> abs(x) < 1e-5, result_cpu[:, :, :, 2, 1])
-            @test all(x -> abs(x) < 1e-5, result_cpu[:, :, :, 3, 1])
+            @test all(x -> abs(x) < 1.0e-5, result_cpu[:, :, :, 2, 1])
+            @test all(x -> abs(x) < 1.0e-5, result_cpu[:, :, :, 3, 1])
         end
 
         @testset "Downsample 2x" begin
@@ -60,7 +62,7 @@ const ArrayType = USE_GPU ? MtlArray : Array
             disp = ArrayType(zeros(Float32, 16, 16, 16, 3, 1))
 
             disp_cpu = Array(disp)
-            disp_cpu[:, :, :, 2, 1] .= 0.3f0  # y displacement
+            disp_cpu[:, :, :, 2, 1] .= 0.3f0 # y displacement
             copyto!(disp, disp_cpu)
 
             result = resample_displacement(disp, (8, 8, 8))
@@ -71,7 +73,10 @@ const ArrayType = USE_GPU ? MtlArray : Array
             expected_scale = 7.0f0 / 15.0f0
             result_cpu = Array(result)
 
-            @test all(x -> isapprox(x, 0.3f0 * expected_scale, rtol=1e-4), result_cpu[:, :, :, 2, 1])
+            @test all(
+                x -> isapprox(x, 0.3f0 * expected_scale, rtol = 1.0e-4),
+                result_cpu[:, :, :, 2, 1],
+            )
         end
 
         @testset "Round-trip consistency" begin
@@ -87,7 +92,7 @@ const ArrayType = USE_GPU ? MtlArray : Array
             # Due to bilinear interpolation, there's information loss at boundaries
             # Just verify the output is finite and has similar statistics
             @test all(isfinite.(Array(down)))
-            @test isapprox(mean(Array(down)), mean(Array(disp)), atol=0.05f0)
+            @test isapprox(mean(Array(down)), mean(Array(disp)), atol = 0.05f0)
         end
     end
 
@@ -108,7 +113,10 @@ const ArrayType = USE_GPU ? MtlArray : Array
             expected_scale = 15.0f0 / 7.0f0
             result_cpu = Array(result)
 
-            @test all(x -> isapprox(x, 0.4f0 * expected_scale, rtol=1e-4), result_cpu[:, :, 1, 1])
+            @test all(
+                x -> isapprox(x, 0.4f0 * expected_scale, rtol = 1.0e-4),
+                result_cpu[:, :, 1, 1],
+            )
         end
     end
 
@@ -139,7 +147,7 @@ const ArrayType = USE_GPU ? MtlArray : Array
             theta_cpu[1, 1, 1] = 1.0f0
             theta_cpu[2, 2, 1] = 1.0f0
             theta_cpu[3, 3, 1] = 1.0f0
-            theta_cpu[1, 4, 1] = 0.1f0  # x translation
+            theta_cpu[1, 4, 1] = 0.1f0 # x translation
             copyto!(theta, theta_cpu)
 
             result = upsample_affine_transform(theta, (8, 8, 8), (16, 16, 16))
@@ -154,7 +162,7 @@ const ArrayType = USE_GPU ? MtlArray : Array
             theta_cpu[1, 1, 1] = 1.0f0
             theta_cpu[2, 2, 1] = 1.0f0
             theta_cpu[3, 3, 1] = 1.0f0
-            theta_cpu[1, 4, 1] = 10.0f0  # 10mm x translation
+            theta_cpu[1, 4, 1] = 10.0f0 # 10mm x translation
             copyto!(theta, theta_cpu)
 
             # From 2mm to 0.5mm spacing
@@ -171,7 +179,7 @@ const ArrayType = USE_GPU ? MtlArray : Array
             # For rotation part: inv_scale[d] * val * scale[col] = 4.0 * 1.0 * 0.25 = 1.0 (unchanged)
             # For translation: inv_scale[d] * val = 4.0 * 10.0 = 40.0
             @test result_cpu[1, 1, 1] ≈ 1.0f0  # diagonal unchanged
-            @test result_cpu[1, 4, 1] ≈ 40.0f0  # translation scaled by 4x
+            @test result_cpu[1, 4, 1] ≈ 40.0f0 # translation scaled by 4x
         end
     end
 
@@ -183,21 +191,21 @@ const ArrayType = USE_GPU ? MtlArray : Array
             # For very small displacements, inverse ≈ -disp
             disp = ArrayType(randn(Float32, 8, 8, 8, 3, 1) * 0.005f0)
 
-            inv_disp = invert_displacement(disp; iterations=30)
+            inv_disp = invert_displacement(disp; iterations = 30)
 
             @test inv_disp isa typeof(disp)
             @test size(inv_disp) == size(disp)
 
             # For very small displacements, inverse ≈ -disp (first order approximation)
             # Use atol for small values - the iterative algorithm may not converge perfectly
-            @test isapprox(Array(inv_disp), -Array(disp), atol=0.02f0)
+            @test isapprox(Array(inv_disp), -Array(disp), atol = 0.02f0)
         end
 
         @testset "Composition approximates identity" begin
             # Create a small displacement
             disp = ArrayType(randn(Float32, 8, 8, 8, 3, 1) * 0.01f0)
 
-            inv_disp = invert_displacement(disp; iterations=15)
+            inv_disp = invert_displacement(disp; iterations = 15)
 
             # disp + inv_disp should be small for small displacements
             sum_disp = disp .+ inv_disp
@@ -210,7 +218,7 @@ const ArrayType = USE_GPU ? MtlArray : Array
         @testset "Inversion properties" begin
             # Test that inversion produces valid output
             disp = ArrayType(randn(Float32, 8, 8, 8, 3, 1) * 0.05f0)
-            inv_disp = invert_displacement(disp; iterations=10)
+            inv_disp = invert_displacement(disp; iterations = 10)
 
             # Output should be finite
             @test all(isfinite.(Array(inv_disp)))
@@ -226,11 +234,11 @@ const ArrayType = USE_GPU ? MtlArray : Array
         @testset "Small displacement" begin
             disp = ArrayType(randn(Float32, 8, 8, 2, 1) * 0.01f0)
 
-            inv_disp = invert_displacement(disp; iterations=15)
+            inv_disp = invert_displacement(disp; iterations = 15)
 
             @test size(inv_disp) == size(disp)
             # For very small displacements, inverse ≈ -disp
-            @test isapprox(Array(inv_disp), -Array(disp), atol=0.02f0)
+            @test isapprox(Array(inv_disp), -Array(disp), atol = 0.02f0)
         end
     end
 
@@ -245,7 +253,7 @@ const ArrayType = USE_GPU ? MtlArray : Array
                 result_velocity = resample_velocity(disp_3d, (12, 12, 12))
                 @test result_velocity isa MtlArray
 
-                result_invert = invert_displacement(disp_3d; iterations=5)
+                result_invert = invert_displacement(disp_3d; iterations = 5)
                 @test result_invert isa MtlArray
 
                 theta_3d = MtlArray(randn(Float32, 3, 4, 1))
@@ -288,11 +296,10 @@ const ArrayType = USE_GPU ? MtlArray : Array
             disp = ArrayType(zeros(Float32, 8, 8, 8, 3, 1))
 
             result = resample_displacement(disp, (16, 16, 16))
-            @test all(x -> abs(x) < 1e-6, Array(result))
+            @test all(x -> abs(x) < 1.0e-6, Array(result))
 
-            inv_result = invert_displacement(disp; iterations=5)
-            @test all(x -> abs(x) < 1e-6, Array(inv_result))
+            inv_result = invert_displacement(disp; iterations = 5)
+            @test all(x -> abs(x) < 1.0e-6, Array(inv_result))
         end
     end
-
 end
