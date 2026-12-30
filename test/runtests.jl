@@ -2,6 +2,9 @@ using MedicalImageRegistration
 using Test
 using Random
 
+# Gradients of the deformable registration against finite differences: no Python, always run
+include("test_syn_gradients.jl")
+
 # Check if PythonCall and torch are available for parity testing
 const PYTHON_AVAILABLE = try
     using PythonCall

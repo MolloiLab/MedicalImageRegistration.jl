@@ -406,6 +406,51 @@ function _apply_1d_conv!(
     return nothing
 end
 
+"""
+    _∇gauss_smoothing(d_output, sigma)
+
+The transpose of `gauss_smoothing` (replicate padding included): from the gradient of the smoothed array to that of the array.
+"""
+_∇gauss_smoothing(d_output::AbstractArray{T,5}, sigma::T) where T = _∇gauss_smoothing(d_output, T[sigma, sigma, sigma])
+
+function _∇gauss_smoothing(d_output::AbstractArray{T,5}, sigma::AbstractVector{T}) where T
+    all(s -> s < T(0.1), sigma) && return copy(d_output)
+    X, Y, Z = size(d_output, 1), size(d_output, 2), size(d_output, 3)
+    result = d_output
+    for axis in 3:-1:1
+        half_k = max(1, (X, Y, Z)[axis] ÷ 50)
+        result = _∇gauss_smooth_axis(result, sigma[axis], half_k, axis)
+    end
+    return result
+end
+
+function _∇gauss_smooth_axis(g::AbstractArray{T,5}, sigma::T, half_k::Int, axis::Int) where T
+    sigma < T(0.1) && return copy(g)
+    X, Y, Z, C, N = size(g)
+    len = (X, Y, Z)[axis]
+    w = T[exp(-T(o)^2 / (2 * sigma^2)) for o in -half_k:half_k]
+    w ./= sum(w)
+    kernel = similar(g, length(w))
+    copyto!(kernel, w)
+    out = similar(g)
+    AK.foreachindex(out) do idx
+        i, j, k, c, n = _linear_to_cartesian_5d_syn(idx, X, Y, Z, C)
+        p = axis == 1 ? i : axis == 2 ? j : k
+        acc = zero(T)
+        # every output voxel q that read this one: q + o == p, or was clamped onto it at either end
+        for q in max(1, p - half_k):min(len, p + half_k)
+            v = @inbounds axis == 1 ? g[q, j, k, c, n] : axis == 2 ? g[i, q, k, c, n] : g[i, j, q, c, n]
+            for o in -half_k:half_k
+                if clamp(q + o, 1, len) == p
+                    @inbounds acc += kernel[o + half_k + 1] * v
+                end
+            end
+        end
+        @inbounds out[idx] = acc
+    end
+    return out
+end
+
 # ============================================================================
 # Linear Elasticity Regularization
 # ============================================================================
@@ -852,7 +897,30 @@ function Mooncake.rrule!!(
     return CoDual(output, output_fdata), linear_elasticity_pullback
 end
 
-# Gradient for linear_elasticity (simplified version using numerical differentiation concept)
+# Gradient for linear_elasticity: exact, the transpose of the central differences the energy is made of.
+# `_elastic_slope` is d(energy)/d(∂flow[c]/∂axis) at one voxel, zero on the boundary, where the energy has no term.
+@inline function _elastic_slope(flow::AbstractArray{T,5}, i::Int, j::Int, k::Int, n::Int, c::Int, axis::Int, mu::T, lam::T) where T
+    X, Y, Z = size(flow, 1), size(flow, 2), size(flow, 3)
+    if i < 2 || i > X - 1 || j < 2 || j > Y - 1 || k < 2 || k > Z - 1
+        return zero(T)
+    end
+    @inbounds begin
+        if c == axis
+            e1 = (flow[i+1, j, k, 1, n] - flow[i-1, j, k, 1, n]) / 2
+            e2 = (flow[i, j+1, k, 2, n] - flow[i, j-1, k, 2, n]) / 2
+            e3 = (flow[i, j, k+1, 3, n] - flow[i, j, k-1, 3, n]) / 2
+            trace = e1 + e2 + e3
+            e = c == 1 ? e1 : c == 2 ? e2 : e3
+            return 4 * mu * (2 * mu * e + lam * trace) + 2 * lam * (2 * mu + 3 * lam) * trace
+        end
+        a = axis == 1 ? flow[i+1, j, k, c, n] - flow[i-1, j, k, c, n] :
+            axis == 2 ? flow[i, j+1, k, c, n] - flow[i, j-1, k, c, n] : flow[i, j, k+1, c, n] - flow[i, j, k-1, c, n]
+        b = c == 1 ? flow[i+1, j, k, axis, n] - flow[i-1, j, k, axis, n] :
+            c == 2 ? flow[i, j+1, k, axis, n] - flow[i, j-1, k, axis, n] : flow[i, j, k+1, axis, n] - flow[i, j, k-1, axis, n]
+        return mu * mu * (a + b)
+    end
+end
+
 function _∇linear_elasticity!(
     d_flow::AbstractArray{T,5},
     d_output::AbstractArray{T,1},
@@ -861,40 +929,14 @@ function _∇linear_elasticity!(
     lam::T
 ) where T
     X, Y, Z, D, N = size(flow)
-    n_elements = T(X * Y * Z * N)
-
-    # Extract scalar gradient
-    d_out_scalar = AK.reduce(+, d_output; init=zero(T))
-    scale = d_out_scalar / n_elements
+    scale = AK.reduce(+, d_output; init=zero(T)) / T(X * Y * Z * N)
 
     AK.foreachindex(d_flow) do idx
-        i, j, k, d, n = _linear_to_cartesian_5d_syn(idx, X, Y, Z, D)
-
-        # Skip boundary
-        if i < 2 || i > X-1 || j < 2 || j > Y-1 || k < 2 || k > Z-1
-            return nothing
-        end
-
-        # Compute gradient via chain rule through strain/stress tensors
-        # This is a simplified approximation
-        @inbounds begin
-            # Get neighboring values for finite difference
-            if d == 1  # u component
-                grad = (flow[i+1, j, k, 1, n] + flow[i-1, j, k, 1, n] - 2*flow[i, j, k, 1, n]) * 2 * (2*mu + lam) +
-                       (flow[i, j+1, k, 1, n] + flow[i, j-1, k, 1, n] - 2*flow[i, j, k, 1, n]) * mu +
-                       (flow[i, j, k+1, 1, n] + flow[i, j, k-1, 1, n] - 2*flow[i, j, k, 1, n]) * mu
-            elseif d == 2  # v component
-                grad = (flow[i, j+1, k, 2, n] + flow[i, j-1, k, 2, n] - 2*flow[i, j, k, 2, n]) * 2 * (2*mu + lam) +
-                       (flow[i+1, j, k, 2, n] + flow[i-1, j, k, 2, n] - 2*flow[i, j, k, 2, n]) * mu +
-                       (flow[i, j, k+1, 2, n] + flow[i, j, k-1, 2, n] - 2*flow[i, j, k, 2, n]) * mu
-            else  # w component
-                grad = (flow[i, j, k+1, 3, n] + flow[i, j, k-1, 3, n] - 2*flow[i, j, k, 3, n]) * 2 * (2*mu + lam) +
-                       (flow[i+1, j, k, 3, n] + flow[i-1, j, k, 3, n] - 2*flow[i, j, k, 3, n]) * mu +
-                       (flow[i, j+1, k, 3, n] + flow[i, j-1, k, 3, n] - 2*flow[i, j, k, 3, n]) * mu
-            end
-
-            d_flow[idx] += scale * grad
-        end
+        i, j, k, c, n = _linear_to_cartesian_5d_syn(idx, X, Y, Z, D)
+        g = _elastic_slope(flow, i - 1, j, k, n, c, 1, mu, lam) - _elastic_slope(flow, i + 1, j, k, n, c, 1, mu, lam) +
+            _elastic_slope(flow, i, j - 1, k, n, c, 2, mu, lam) - _elastic_slope(flow, i, j + 1, k, n, c, 2, mu, lam) +
+            _elastic_slope(flow, i, j, k - 1, n, c, 3, mu, lam) - _elastic_slope(flow, i, j, k + 1, n, c, 3, mu, lam)
+        @inbounds d_flow[idx] += scale * g / 2
     end
 
     return nothing
@@ -1167,42 +1209,13 @@ function fit!(
 
         # Optimization loop
         for iter in 1:iters
-            fill!(d_v_xy, zero(T))
-            fill!(d_v_yx, zero(T))
-
-            # Apply flow smoothing
-            v_xy_smooth = reg.sigma_flow > zero(T) ? gauss_smoothing(v_xy, reg.sigma_flow) : v_xy
-            v_yx_smooth = reg.sigma_flow > zero(T) ? gauss_smoothing(v_yx, reg.sigma_flow) : v_yx
-
-            # Forward pass
-            images, flows = apply_flows(reg, x_small, y_small, v_xy_smooth, v_yx_smooth)
-
-            # Compute losses
-            dissim_1 = loss_fn(x_small, images[:yx_full])
-            dissim_2 = loss_fn(y_small, images[:xy_full])
-            dissim_3 = loss_fn(images[:yx_half], images[:xy_half])
-            dissim_arr = dissim_1 .+ dissim_2 .+ dissim_3
-
-            # Regularization
-            reg_xy = linear_elasticity(flows[:xy_full])
-            reg_yx = linear_elasticity(flows[:yx_full])
-            reg_arr = reg_xy .+ reg_yx
-
-            # Total loss
-            loss_arr = dissim_arr .+ reg.lambda_ .* reg_arr
-            loss_val = AK.reduce(+, loss_arr; init=zero(T))
+            dissim_val, reg_val = _syn_loss_and_gradients!(d_v_xy, d_v_yx, x_small, y_small, v_xy, v_yx, reg, loss_fn)
+            loss_val = dissim_val + reg.lambda_ * reg_val
             push!(reg.loss_history, loss_val)
 
             if reg.verbose && (iter % 10 == 0 || iter == 1 || iter == iters)
-                dissim_val = AK.reduce(+, dissim_arr; init=zero(T))
-                reg_val = AK.reduce(+, reg_arr; init=zero(T))
                 println("  Iter $iter/$iters: loss=$(round(loss_val, digits=6)), dissim=$(round(dissim_val, digits=6)), reg=$(round(reg_val, digits=6))")
             end
-
-            # Backward pass - compute gradients via finite differences for now
-            # This is a simplified approach; full AD would require more complex rrule!! chains
-            _compute_syn_gradients!(d_v_xy, d_v_yx, x_small, y_small, v_xy_smooth, v_yx_smooth,
-                                     reg, loss_fn)
 
             # Adam update
             _adam_step!(v_xy, d_v_xy, adam_xy, lr)
@@ -1258,12 +1271,13 @@ function _resample_velocity(
 end
 
 """
-    _compute_syn_gradients!(d_v_xy, d_v_yx, x, y, v_xy, v_yx, reg, loss_fn)
+    _syn_loss_and_gradients!(d_v_xy, d_v_yx, x, y, v_xy, v_yx, reg, loss_fn) -> (dissimilarity, regularization)
 
-Compute gradients for SyN velocity fields using numerical approximation.
-This is a simplified version - full AD through apply_flows is complex.
+The loss `fit!` minimizes and its exact gradient with respect to the velocity fields before smoothing, from one forward pass:
+back through the warps, the composition of the half flows, scaling and squaring, and the flow smoothing, for any loss with a
+`_loss_backward!` method, with all three image terms (both full warps and the meeting in the middle).
 """
-function _compute_syn_gradients!(
+function _syn_loss_and_gradients!(
     d_v_xy::AbstractArray{T,5},
     d_v_yx::AbstractArray{T,5},
     x::AbstractArray{T,5},
@@ -1273,63 +1287,70 @@ function _compute_syn_gradients!(
     reg::SyNRegistration{T},
     loss_fn::Function
 ) where T
-    # Compute current loss
-    images, flows = apply_flows(reg, x, y, v_xy, v_yx)
+    N = size(x, 5)
+    kw = (; align_corners=reg.align_corners, padding_mode=reg.padding_mode)
+    smooth = reg.sigma_flow > zero(T)
+    a = smooth ? gauss_smoothing(v_xy, reg.sigma_flow) : v_xy
+    b = smooth ? gauss_smoothing(v_yx, reg.sigma_flow) : v_yx
 
-    # Extract arrays from Dict BEFORE closures (GPU kernels require bits types)
-    yx_full_img = images[:yx_full]
-    xy_full_img = images[:xy_full]
-    yx_full_flow = flows[:yx_full]
-    xy_full_flow = flows[:xy_full]
+    # Forward: the half flows and their inverses together, then the full flows
+    v_all = cat(a, b, -a, -b; dims=5)
+    half = diffeomorphic_transform(v_all; time_steps=reg.time_steps, kw...)
+    part(m) = half[:, :, :, :, (m - 1) * N + 1:m * N]
+    xy_h, yx_h, xy_inv, yx_inv = part(1), part(2), part(3), part(4)
+    flow_xy = composition_transform(xy_h, yx_inv; kw...)
+    flow_yx = composition_transform(yx_h, xy_inv; kw...)
+    y_on_x = spatial_transform(y, flow_yx; kw...)
+    x_on_y = spatial_transform(x, flow_xy; kw...)
+    x_mid = spatial_transform(x, xy_h; kw...)
+    y_mid = spatial_transform(y, yx_h; kw...)
 
-    # Get config values as locals (bits types)
-    align_corners = reg.align_corners
-    padding_mode = reg.padding_mode
-    lambda_ = reg.lambda_
+    one_arr = similar(x, 1)
+    fill!(one_arr, one(T))
+    # the loss of (p, q) and its gradients with respect to both
+    function both(p, q)
+        d_p, d_q = similar(p), similar(q)
+        fill!(d_p, zero(T)); fill!(d_q, zero(T))
+        value = AK.reduce(+, loss_fn(p, q); init=zero(T))
+        _loss_backward!(d_p, d_q, one_arr, p, q, loss_fn)
+        return value, d_p, d_q
+    end
+    l1, _, d_y_on_x = both(x, y_on_x)
+    l2, _, d_x_on_y = both(y, x_on_y)
+    l3, d_y_mid, d_x_mid = both(y_mid, x_mid)
+    r = AK.reduce(+, linear_elasticity(flow_xy); init=zero(T)) + AK.reduce(+, linear_elasticity(flow_yx); init=zero(T))
 
-    # Gradient w.r.t. moved images -> velocity fields
-    # Simplified: gradient of mse_loss w.r.t. first argument
-    # Then propagate through spatial_transform
-
-    X, Y, Z, D, N = size(v_xy)
-    n_elements = T(length(x))
-    scale = T(2) / n_elements
-
-    # d_loss/d_images[:yx_full] = 2*(x - yx_full)/n  (for mse_loss(x, yx_full))
-    d_yx_full = similar(yx_full_img)
-    AK.foreachindex(d_yx_full) do idx
-        @inbounds d_yx_full[idx] = -scale * (x[idx] - yx_full_img[idx])
+    # Backward, to the flows
+    d_flow_xy, d_flow_yx, g_xy, g_yx = (similar(v_xy) for _ in 1:4)
+    _∇spatial_transform_v!(d_flow_yx, d_y_on_x, y, flow_yx; kw...)
+    _∇spatial_transform_v!(d_flow_xy, d_x_on_y, x, flow_xy; kw...)
+    _∇spatial_transform_v!(g_xy, d_x_mid, x, xy_h; kw...)
+    _∇spatial_transform_v!(g_yx, d_y_mid, y, yx_h; kw...)
+    if reg.lambda_ != zero(T)
+        lambda_arr = similar(x, 1)
+        fill!(lambda_arr, reg.lambda_)
+        _∇linear_elasticity!(d_flow_xy, lambda_arr, flow_xy, T(2), T(1))
+        _∇linear_elasticity!(d_flow_yx, lambda_arr, flow_yx, T(2), T(1))
     end
 
-    # d_loss/d_images[:xy_full] = 2*(y - xy_full)/n
-    d_xy_full = similar(xy_full_img)
-    AK.foreachindex(d_xy_full) do idx
-        @inbounds d_xy_full[idx] = -scale * (y[idx] - xy_full_img[idx])
-    end
+    # ... to the half flows: full = second + first∘second
+    d_first, d_second = similar(v_xy), similar(v_xy)
+    _∇warp_displacement!(d_first, d_second, d_flow_xy, xy_h, yx_inv; kw...)
+    g_xy .+= d_first
+    g_yx_inv = d_second .+ d_flow_xy
+    _∇warp_displacement!(d_first, d_second, d_flow_yx, yx_h, xy_inv; kw...)
+    g_yx .+= d_first
+    g_xy_inv = d_second .+ d_flow_yx
 
-    # Propagate through spatial_transform to get d_v
-    # This is an approximation - full gradient is more complex
-    _∇spatial_transform_v!(d_v_yx, d_yx_full, y, yx_full_flow;
-                           align_corners=align_corners, padding_mode=padding_mode)
-    _∇spatial_transform_v!(d_v_xy, d_xy_full, x, xy_full_flow;
-                           align_corners=align_corners, padding_mode=padding_mode)
+    # ... to the velocities, before their smoothing
+    d_all = similar(v_all)
+    _∇diffeomorphic_transform!(d_all, cat(g_xy, g_yx, g_xy_inv, g_yx_inv; dims=5), v_all; time_steps=reg.time_steps, kw...)
+    dpart(m) = d_all[:, :, :, :, (m - 1) * N + 1:m * N]
+    d_a, d_b = dpart(1) .- dpart(3), dpart(2) .- dpart(4)
+    d_v_xy .= smooth ? _∇gauss_smoothing(d_a, reg.sigma_flow) : d_a
+    d_v_yx .= smooth ? _∇gauss_smoothing(d_b, reg.sigma_flow) : d_b
 
-    # Add regularization gradient
-    d_reg_xy = similar(v_xy)
-    d_reg_yx = similar(v_yx)
-    fill!(d_reg_xy, zero(T))
-    fill!(d_reg_yx, zero(T))
-
-    d_reg_out = similar(xy_full_flow, 1)
-    fill!(d_reg_out, one(T))
-
-    _∇linear_elasticity!(d_reg_xy, d_reg_out, xy_full_flow, T(2), T(1))
-    _∇linear_elasticity!(d_reg_yx, d_reg_out, yx_full_flow, T(2), T(1))
-
-    d_v_xy .+= lambda_ .* d_reg_xy
-    d_v_yx .+= lambda_ .* d_reg_yx
-
-    return nothing
+    return l1 + l2 + l3, r
 end
 
 # ============================================================================
@@ -1389,12 +1410,12 @@ function transform(
 ) where T
     @assert reg.v_xy !== nothing "Must fit registration first"
 
-    v = direction === :forward ? reg.v_xy : reg.v_yx
-
-    # Compute diffeomorphic flow
-    flow = diffeomorphic_transform(v; time_steps=reg.time_steps,
-                                    align_corners=reg.align_corners,
-                                    padding_mode=reg.padding_mode)
+    # The full motion is the half flow one way and the inverse of the other half, as in `apply_flows`
+    v, w = direction === :forward ? (reg.v_xy, reg.v_yx) : (reg.v_yx, reg.v_xy)
+    kw = (; align_corners=reg.align_corners, padding_mode=reg.padding_mode)
+    first_half = diffeomorphic_transform(v; time_steps=reg.time_steps, kw...)
+    second_half = diffeomorphic_transform(-w; time_steps=reg.time_steps, kw...)
+    flow = composition_transform(first_half, second_half; kw...)
 
     return spatial_transform(image, flow; align_corners=reg.align_corners, padding_mode=reg.padding_mode, interpolation=interpolation)
 end
