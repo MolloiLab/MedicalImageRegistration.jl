@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.2.0](https://github.com/MolloiLab/MedicalImageRegistration.jl/compare/v0.1.2...v0.2.0) (2026-12-30)
+
+
+### ⚠ BREAKING CHANGES
+
+* register scans with and without contrast, and Enzyme for all gradients ([#5](https://github.com/MolloiLab/MedicalImageRegistration.jl/issues/5))
+
+### Features
+
+* register scans with and without contrast, and Enzyme for all gradients ([#5](https://github.com/MolloiLab/MedicalImageRegistration.jl/issues/5)) ([2dc1bc9](https://github.com/MolloiLab/MedicalImageRegistration.jl/commit/2dc1bc935b44653439b2728daed821402fa54982))
+
 ## [0.1.2](https://github.com/MolloiLab/MedicalImageRegistration.jl/compare/v0.1.1...v0.1.2) (2026-11-13)
 
 

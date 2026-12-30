@@ -1,6 +1,6 @@
 name = "MedicalImageRegistration"
 uuid = "8c7db820-1a42-4900-981b-afb566070d21"
-version = "0.1.2"
+version = "0.2.0"
 authors = ["Dale Black"]
 
 [deps]
