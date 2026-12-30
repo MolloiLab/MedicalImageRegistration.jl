@@ -31,6 +31,9 @@ include("types.jl")
 include("affine.jl")
 include("syn.jl")
 
+# Contrast CT to CT without contrast, by anatomy, in mm
+include("anatomy.jl")
+
 # High-level clinical registration workflow
 include("clinical.jl")
 
@@ -65,6 +68,10 @@ export gauss_smoothing, linear_elasticity
 export AffineRegistration, SyNRegistration
 export register, transform, fit!, reset!, get_affine
 export affine_transform, apply_flows
+
+# Exports - Registration by anatomy
+export AnatomyRegistration, register_anatomy
+export transform_points, transform_image, transform_labels, volume_change
 
 # Exports - Clinical workflow
 export ClinicalRegistrationResult

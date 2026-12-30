@@ -1,0 +1,86 @@
+# Registration by anatomy: gradients against finite differences, and a known motion found again. No Python needed.
+using MedicalImageRegistration, LinearAlgebra, Random, Statistics, Test
+const MA = MedicalImageRegistration
+
+"A body in mm: a heart of two chambers in fat, a tube on it, lung around. Contrast fills the chambers and the tube."
+function phantom(x, y, z, contrast)
+    heart = ((x - 40) / 26)^2 + ((y - 42) / 22)^2 + ((z - 38) / 24)^2
+    left = ((x - 48) / 11)^2 + ((y - 42) / 12)^2 + ((z - 38) / 14)^2
+    right = ((x - 28) / 9)^2 + ((y - 40) / 12)^2 + ((z - 38) / 13)^2
+    tube = abs(sqrt(((x - 40) / 28)^2 + ((y - 42) / 24)^2) - 1) * 26 < 1.6 && abs(z - 38 - 4sin(x / 9)) < 1.6
+    blood = contrast ? 380.0 : 42.0
+    left < 1 && return (blood, 1)
+    right < 1 && return (blood, 2)
+    heart < 1 && return (contrast ? 95.0 : 48.0, 3)
+    tube && return (blood, 0)
+    heart < 1.6 && return (-95.0, 0)
+    return (-820.0, 0)
+end
+const TURN = [cosd(5) -sind(5) 0; sind(5) cosd(5) 0; 0 0 1]
+"Where a point of the plain scan lies in the contrast scan: turned, shifted, and squeezed near the middle."
+function motion(x)
+    c = [40.0, 42, 38]
+    y = TURN * (x - c) + c + [5.0, -4, 6]
+    return y + 0.16 .* (y - c) .* exp(-sum(abs2, (y - c) ./ 24))
+end
+function phantom_pair(T=Float32)
+    rng = Xoshiro(3)
+    sm, ss = (1.0, 1.0, 1.0), (1.0, 1.0, 3.0)
+    a, la = zeros(T, 81, 85, 77), zeros(UInt8, 81, 85, 77)
+    for c in CartesianIndices(a)
+        a[c], la[c] = phantom(((Tuple(c) .- 1) .* sm)..., true)
+    end
+    b, lb = zeros(T, 81, 85, 26), zeros(UInt8, 81, 85, 26)
+    for c in CartesianIndices(b)
+        b[c], lb[c] = phantom(motion(collect((Tuple(c) .- 1) .* ss))..., false)
+    end
+    b .+= 12 .* randn(rng, T, size(b))
+    wrap(v, s) = PhysicalImage(reshape(v, size(v)..., 1, 1); spacing=s)
+    t = 0:0.05:2pi
+    truth = reduce(hcat, [[40 + 21cos(q), 42 + 18sin(q), 38 + 8sin(2q)] for q in t])     # in the plain scan
+    return wrap(a, sm), wrap(b, ss), la, lb, reduce(hcat, motion.(eachcol(truth))), truth
+end
+
+@testset "Registration by anatomy" begin
+    @testset "the force on the nodes against finite differences" begin
+        T, rng = Float64, Xoshiro(5)
+        n, C = (7, 6, 6), 3
+        gu = MA._Grid{T}(n, (4.0, 4.0, 4.0), (-2.0, -2.0, -2.0))
+        gs, gm = MA._Grid{T}((9, 8, 8), (2.0, 2.0, 2.0), (1.0, 1.0, 1.0)), MA._Grid{T}((13, 12, 12), (2.0, 2.0, 2.0), (-3.0, -3.0, -3.0))
+        smooth(a) = (for d in 2:4; a = (a .+ circshift(a, ntuple(e -> e == d ? 1 : 0, 4)) .+ circshift(a, ntuple(e -> e == d ? -1 : 0, 4))) ./ 3; end; a)
+        S, M = smooth(rand(rng, C, gs.n...)), smooth(rand(rng, C, gm.n...))
+        A = [1.02 0.03 0 0.4; -0.02 0.98 0.01 -0.3; 0 0.02 1.01 0.2; 0 0 0 1]
+        w, focus = (1.0, 0.5, 2.0), rand(rng, n...)
+        v = smooth(randn(rng, 3, n...)) .* 0.5
+        stages = [zero(v) for _ in 0:5]
+        force, buffer, tmp = zero(v), zeros(length(v) + 512), zero(v)
+        loss(v) = MA._sweep!(force, buffer, MA._own(buffer), S, M, MA._exponential!(stages, v, n, 1), gs, gm, gu, A, w, focus)[1] +
+                  sum(sum(abs2, diff(v; dims=d)) for d in 2:4) * 0.3 / prod(n)
+        loss(v)
+        MA._∇exponential!(force, tmp, MA._own(force), stages, n, 1)
+        MA._roughness!(force, v, n, 0.3)
+        g = copy(force)
+        ds = [smooth(randn(rng, 3, n...)) for _ in 1:8]
+        h = 1e-6
+        truth = [(loss(v .+ h .* d) - loss(v .- h .* d)) / 2h for d in ds]
+        @test norm([dot(g, d) for d in ds] - truth) < 1e-4 * norm(truth)
+    end
+
+    moving, static, lm, ls, points, truth = phantom_pair()
+    error_mm(reg) = median(norm.(eachcol(transform_points(reg, points) - truth)))
+    before = median(norm.(eachcol(points - truth)))
+    @testset "$name" for (name, kw, most) in (("with label maps", (; moving_labels=lm, static_labels=ls), 1.0), ("by the images alone", (;), 1.0), ("around points", (; around=points), 1.0))
+        reg = register_anatomy(moving, static; kw...)
+        e = error_mm(reg)
+        println("  ", name, ": ", round(before, digits=2), " mm before, ", round(e, digits=2), " mm after, smallest volume change ", round(minimum(volume_change(reg)), digits=2))
+        @test before > 6
+        @test e < most
+        @test minimum(volume_change(reg)) > 0
+        # there and back
+        @test maximum(abs, transform_points(reg, transform_points(reg, points); direction=:static_to_moving) - points) < 1e-2
+        carried = transform_labels(reg, lm, moving, static)
+        @test eltype(carried) == UInt8 && issubset(unique(carried), 0:3)
+        @test 2count((carried .> 0) .& (ls .> 0)) / (count(>(0), carried) + count(>(0), ls)) > 0.93
+        @test size(transform_image(reg, moving, static)) == size(ls)
+    end
+end
