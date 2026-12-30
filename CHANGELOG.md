@@ -27,6 +27,7 @@
 * The deformable registration ignored the chosen loss and always used the mean squared difference.
 * The gradient of its velocity and of its elasticity were wrong, and the midpoint term was missing.
 * `transform` applied only half of the motion.
+* The gradient of `invert_displacement` was wrong on Julia 1.11 with several threads.
 
 ## [0.1.2](https://github.com/MolloiLab/MedicalImageRegistration.jl/compare/v0.1.1...v0.1.2) (2026-11-13)
 

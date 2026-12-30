@@ -463,6 +463,15 @@ end
 # Invert Displacement Field
 # ============================================================================
 
+"Minus `a`, in a new array. Writing every pass into one array gave wrong gradients on Julia 1.11 with several threads."
+function _negated(a)
+    out = _new(a)
+    _each(out) do idx
+        @inbounds out[idx] = -a[idx]
+    end
+    return out
+end
+
 """
     invert_displacement(disp::AbstractArray{T,5}; iterations::Int=10, tolerance::T=T(1e-6)) where T
 
@@ -507,10 +516,7 @@ function invert_displacement(
     @assert D == 3 "Displacement field must have 3 channels"
 
     # Initialize with negative of input
-    inv_disp = _new(disp)
-    _each(inv_disp) do idx
-        @inbounds inv_disp[idx] = -disp[idx]
-    end
+    inv_disp = _negated(disp)
 
     # Fixed-point iteration: ψ_{n+1} = -φ(id + ψ_n)
     for iter in 1:iterations
@@ -524,9 +530,7 @@ function invert_displacement(
         )
 
         # Update: ψ = -φ(id + ψ)
-        _each(inv_disp) do idx
-            @inbounds inv_disp[idx] = -sampled[idx]
-        end
+        inv_disp = _negated(sampled)
     end
 
     return inv_disp
@@ -543,10 +547,7 @@ function invert_displacement(
     _, _, D, _ = size(disp)
     @assert D == 2 "2D displacement field must have 2 channels"
 
-    inv_disp = _new(disp)
-    _each(inv_disp) do idx
-        @inbounds inv_disp[idx] = -disp[idx]
-    end
+    inv_disp = _negated(disp)
 
     for iter in 1:iterations
         sampled = _sample_at_displaced_2d(
@@ -556,9 +557,7 @@ function invert_displacement(
             padding_mode = padding_mode,
         )
 
-        _each(inv_disp) do idx
-            @inbounds inv_disp[idx] = -sampled[idx]
-        end
+        inv_disp = _negated(sampled)
     end
 
     return inv_disp
